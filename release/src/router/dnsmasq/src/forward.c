@@ -202,7 +202,10 @@ static void forward_query(int udpfd, union mysockaddr *udpaddr,
 					     FREC_HAS_PHEADER | FREC_DNSKEY_QUERY | FREC_DS_QUERY | FREC_NO_CACHE)))
     {
       struct frec_src *src;
-          
+      /* id, casediff and bitvector are already declared at the top of this
+       * function in this tree; upstream's fix declares them here instead,
+       * but the functional change (move blockdata_retrieve()/plen into the
+       * if(src)/else branches below) merged cleanly and is unaffected. */
       for (src = &forward->frec_src; src; src = src->next)
 	if (src->orig_id == id && 
 	    sockaddr_isequal(&src->source, udpaddr))
