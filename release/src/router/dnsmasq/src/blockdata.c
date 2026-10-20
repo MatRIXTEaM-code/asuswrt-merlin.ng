@@ -96,7 +96,7 @@ static struct blockdata *blockdata_alloc_real(int fd, char *data, size_t len)
      is how callers start a chain to add to with blockdata_expand(). */
   if (len == 0)
     return new_block();
-  
+
   for (fail = 0; len != 0; len -= blen)
     {
        blen = len > KEYBLOCK_LEN ? KEYBLOCK_LEN : len;
@@ -257,9 +257,10 @@ void blockdata_write(struct blockdata *block, size_t len, int fd)
     }
 }
 
-/* NOTE: this can fail (NULL return) for two possible reasons.
-   1) end of stream. 
-   2) malloc failure when allocating blocks.
+/* NOTE: this can fail (NULL return) for three possible reasons.
+   1) len == 0 and the fallback new_block() allocation itself fails.
+   2) end of stream.
+   3) malloc failure when allocating blocks.
 
    Unless EOF is encountered, len octets will always be read from the stream,
    even in memory allocation fails.
