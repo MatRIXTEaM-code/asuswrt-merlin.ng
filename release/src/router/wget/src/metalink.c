@@ -1062,6 +1062,12 @@ clean_metalink_string (char **str)
   /* If we are at the end of the string, search the first legit
      character going backward.  */
   if (*end == '\0')
+    /* end > beg bounds this against reading before *str (the underread
+     * that is CVE-2026-58469 for an all-whitespace/empty-after-trim
+     * string); isspace(*(end-1)) is the correct predicate to actually
+     * trim trailing whitespace (upstream's own backport of this fix
+     * inverted it to !isspace, which stops the loop immediately
+     * whenever the last character is whitespace and so never trims). */
     while (end > beg && isspace(*(end - 1)))
       end--;
 
