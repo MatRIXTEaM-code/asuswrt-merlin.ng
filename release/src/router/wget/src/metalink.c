@@ -1065,9 +1065,10 @@ clean_metalink_string (char **str)
     /* end > beg bounds this against reading before *str (the underread
      * that is CVE-2026-58469 for an all-whitespace/empty-after-trim
      * string); isspace(*(end-1)) is the correct predicate to actually
-     * trim trailing whitespace (upstream's own backport of this fix
-     * inverted it to !isspace, which stops the loop immediately
-     * whenever the last character is whitespace and so never trims). */
+     * trim trailing whitespace. Upstream's own initial backport of this
+     * fix inverted it to !isspace (which stops the loop immediately
+     * whenever the last character is whitespace and so never trims),
+     * then corrected it in a follow-up commit to match what's here. */
     while (end > beg && isspace(*(end - 1)))
       end--;
 
