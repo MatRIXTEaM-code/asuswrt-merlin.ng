@@ -2035,7 +2035,7 @@ void start_dnsmasq(void)
 			if (!strncmp(nvram_conf_safe_get("territory_code"), "CH", 2))
 				nvram_unset("ipv6_dns");
 #endif
-		fprintf(fp, "dhcp-option=lan,option6:23,%s%s%s\n",
+			fprintf(fp, "dhcp-option=lan,option6:23,%s%s%s\n",
 				(valid ? value : ""),
 				(valid && valid2 ? "," : ""),
 				(valid2 ? value2 : ""));
