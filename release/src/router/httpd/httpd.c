@@ -1116,6 +1116,30 @@ int wave_handle_flag(char *url)
 
 int max_lock_time = MAX_LOGIN_BLOCK_TIME;
 
+/* Opt-in (nvram httpd_block_app_preauth=1): require a normal login for the
+ * app/cloud endpoints that are otherwise reachable before login. Their code
+ * is closed source, so this shrinks the unauthenticated attack surface
+ * without having to audit them. Off by default because the ASUS mobile app,
+ * AiCloud, IFTTT and Alexa integrations may call them before logging in. */
+static int app_preauth_blocked(const char *url)
+{
+	static const char * const pats[] = {
+		"get_eptoken.cgi*", "asusrouter_request_token.cgi*",
+		"asusrouter_request_access_token.cgi*", "endpoint_request_token.cgi*",
+		"get_IFTTTtoken.cgi", "enable_ig_guest.cgi*", "enable_ig_s2s_server.cgi*",
+		"get_sharelink_status.cgi*", "get_cta_info.cgi*", "get_webdavInfo.asp",
+		NULL
+	};
+	int i;
+
+	if (!nvram_get_int("httpd_block_app_preauth"))
+		return 0;
+	for (i = 0; pats[i]; i++)
+		if (match(pats[i], url))
+			return 1;
+	return 0;
+}
+
 static void
 handle_request(void)
 {
@@ -1516,7 +1540,7 @@ handle_request(void)
 					return;
 				}
 			}
-			if (handler->auth) {
+			if (handler->auth || app_preauth_blocked(url)) {
 				url_do_auth = 1;
 #if defined(RTAX82U) || defined(DSL_AX82U) || defined(GSAX3000) || defined(GSAX5400) || defined(TUFAX5400) || defined(GTAX6000) || defined(GTAXE16000) || defined(GTAX11000_PRO) || defined(GT10) || defined(RTAX82U_V2) || defined(TUFAX5400_V2)
 				switch_ledg(LEDG_QIS_FINISH);
