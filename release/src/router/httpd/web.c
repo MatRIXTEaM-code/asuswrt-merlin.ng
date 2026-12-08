@@ -29071,11 +29071,13 @@ struct mime_handler mime_handlers[] =
 #endif
 	{ "fb_data.tgz.gz", "application/octet-stream", NULL, NULL, do_file, do_auth },
 	{ "fb_data.tgz.gz.part.*", "application/octet-stream", NULL, NULL, do_file, do_auth },
-	{ "**.part.*", "application/octet-stream", NULL, NULL, do_file, NULL },
-	{ "**.gz", "application/octet-stream", NULL, NULL, do_file, NULL },
-	{ "**.tgz", "application/octet-stream", NULL, NULL, do_file, NULL },
-	{ "**.zip", "application/octet-stream", NULL, NULL, do_file, NULL },
-	{ "**.ipk", "application/octet-stream", NULL, NULL, do_file, NULL },
+	/* Archives and packet captures can hold config, logs and traffic: require
+	 * login (do_auth) instead of serving them to unauthenticated clients. */
+	{ "**.part.*", "application/octet-stream", NULL, NULL, do_file, do_auth },
+	{ "**.gz", "application/octet-stream", NULL, NULL, do_file, do_auth },
+	{ "**.tgz", "application/octet-stream", NULL, NULL, do_file, do_auth },
+	{ "**.zip", "application/octet-stream", NULL, NULL, do_file, do_auth },
+	{ "**.ipk", "application/octet-stream", NULL, NULL, do_file, do_auth },
 	{ "RWD_UI/rwd_component.css", "text/css", no_cache, do_html_post_and_get, do_file, NULL },
 #ifdef RTCONFIG_MULTILAN_CFG
 	{ "SDN/sdn.css", "text/css", no_cache, do_html_post_and_get, do_file, NULL },
@@ -29227,8 +29229,12 @@ struct mime_handler mime_handlers[] =
 #ifdef RTCONFIG_USB_MODEM
 	{ "modemlog.txt*", "text/plain", modemlog_txt, do_html_post_and_get, do_modemlog_cgi, do_auth },
 #endif
+#ifdef RTCONFIG_TCPDUMP
+	{ "udhcpc.pcap*", "application/octet-stream", NULL, NULL, do_file, do_auth },
+	{ "**.pcap*", "application/octet-stream", NULL, NULL, do_file, do_auth },
+#endif
 #ifdef RTCONFIG_DUMP4000
-	{ "**.pcap*", "application/octet-stream", NULL, NULL, do_file, NULL },
+	{ "**.pcap*", "application/octet-stream", NULL, NULL, do_file, do_auth },
 #endif
 #ifdef RTCONFIG_DSL
 	{ "dsllog.cgi*", "text/txt", no_cache, do_html_post_and_get, do_adsllog_cgi, do_auth },
