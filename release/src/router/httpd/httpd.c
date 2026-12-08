@@ -752,7 +752,7 @@ send_headers( int status, char* title, char* extra_header, char* mime_type, int 
 		content_end = (*err == '-') ? strtoll(err+1, &err, 10) : content_start - 1;
 		if (content_end>=content_start) {
 			content_length = content_end - content_start + 1;
-			
+
 			(void) fprintf( conn_fp, "Content-Length: %lld\r\n", content_length);
 			(void) fprintf( conn_fp, "Content-Range: bytes %lld-%lld/%lld\r\n", content_start, content_end, request_file_size);
 			
