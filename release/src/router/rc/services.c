@@ -42,6 +42,10 @@
 #include <sys/utsname.h>
 #include <sys/param.h>
 #include <net/ethernet.h>
+#if defined(RTCONFIG_IPV6) && defined(RTCONFIG_MULTILAN_CFG)
+#include <linux/if_addr.h>
+#include <net/route.h>
+#endif
 #ifdef RTCONFIG_TOR
 #include <pwd.h>
 #endif
@@ -2444,6 +2448,259 @@ void stop_stubby(void)
 #endif
 
 #ifdef RTCONFIG_IPV6
+#ifdef RTCONFIG_MULTILAN_CFG
+/* Replacing an address repairs its prefix route, but not a missing local /128. */
+static int lan6_has_local_route(const char *ifname, const char *addr)
+{
+	FILE *fp;
+	char dst[33], dev[IFNAMSIZ];
+	unsigned int plen, flags;
+	int found = 0;
+
+	fp = fopen("/proc/net/ipv6_route", "r");
+	if (!fp)
+		return 0;
+
+	while (fscanf(fp, "%32s %x %*s %*x %*s %*x %*x %*x %x %15s", dst, &plen, &flags, dev) == 4) {
+		if (plen == 128 && (flags & (RTF_LOCAL | RTF_UP | RTF_REJECT)) == (RTF_LOCAL | RTF_UP) &&
+		    !strcmp(dev, ifname) && !strcmp(dst, addr)) {
+			found = 1;
+			break;
+		}
+	}
+	fclose(fp);
+	return found;
+}
+
+/* Don't withdraw an unchanged LAN address and restart DAD on every PD renewal. */
+static void set_lan6_addr(char *ifname, char *cidr)
+{
+	FILE *fp;
+	struct in6_addr ip;
+	char addr[INET6_ADDRSTRLEN], wanted[33], dev[IFNAMSIZ], extra;
+	unsigned int prefix, plen, scope, flags, state = 0;
+	int n;
+
+	if (sscanf(cidr, "%45[^/]/%u%c", addr, &prefix, &extra) != 2 ||
+	    inet_pton(AF_INET6, addr, &ip) != 1)
+		goto reset;
+
+	snprintf(wanted, sizeof(wanted), "%08x%08x%08x%08x",
+		 ntohl(ip.s6_addr32[0]), ntohl(ip.s6_addr32[1]),
+		 ntohl(ip.s6_addr32[2]), ntohl(ip.s6_addr32[3]));
+
+	fp = fopen("/proc/net/if_inet6", "r");
+	if (!fp)
+		goto reset;
+
+	/* Preserve the original cleanup if there are other global addresses. */
+	while ((n = fscanf(fp, "%32s %*x %x %x %x %15s", addr, &plen, &scope, &flags, dev)) == 5) {
+		if (scope != 0 || strcmp(dev, ifname))
+			continue;
+		if (state || plen != prefix || strcmp(addr, wanted) ||
+		    (flags & ~IFA_F_TENTATIVE) != IFA_F_PERMANENT)
+			break;
+		state = flags;
+	}
+	if (n != EOF || ferror(fp))
+		state = 0;
+	fclose(fp);
+
+	if (state & IFA_F_TENTATIVE)
+		return;
+	if (state && lan6_has_local_route(ifname, wanted) &&
+	    !eval("ip", "-6", "addr", "replace", cidr, "dev", ifname))
+		return;
+
+reset:
+	eval("ip", "-6", "addr", "flush", "dev", ifname, "scope", "global");
+	eval("ip", "-6", "addr", "add", cidr, "dev", ifname);
+}
+
+int set_ip6_sdnaddr(void)
+{
+	MTLAN_T *pmtl = NULL;
+	size_t mtl_sz = 0;
+	int i;
+	int cnt = 0;
+	char v6_prefix[INET6_ADDRSTRLEN] = {0};
+	int v6_prefix_length = 0;
+	char v6_rtr_addr[INET6_ADDRSTRLEN] = {0};
+	char v6_ula_random[INET6_ADDRSTRLEN] = {0};
+	char sdn_prefix[INET6_ADDRSTRLEN] = {0};
+	int sdn_prefix_length = 0;
+	char ip[INET6_ADDRSTRLEN + 4] = {0};
+	char *p;
+	char nv[32] = {0};
+	int ipv6_service;
+	int wan6_unit = 0;
+	int share_subnet = 1;
+	int v6_prefix_div = nvram_get_int("ipv6_prefix_div") ? : 0;
+#ifdef RTCONFIG_MULTIWAN_IF
+	int j, wan6_cnt = 0;
+#endif
+
+	pmtl = (MTLAN_T *)INIT_MTLAN(sizeof(MTLAN_T));
+
+	if (pmtl) {
+		strlcpy(v6_ula_random, nvram_safe_get("ipv6_ula_random"), sizeof(v6_ula_random));
+		get_mtlan(pmtl, &mtl_sz);
+		// SDN without IoT
+		for (i = 1; i < mtl_sz; i++) {
+			if (pmtl[i].enable && pmtl[i].nw_t.v6_enable && pmtl[i].nw_t.idx != 0) {
+				wan6_unit = get_sdn_wan6_unit(&pmtl[i], &share_subnet);
+				_dprintf("subnet: %d, wan6_unit: %d, share_subnet: %d\n", pmtl[i].nw_t.idx, wan6_unit, share_subnet);
+				ipv6_service = get_ipv6_service_by_unit(wan6_unit);
+				if (ipv6_service == IPV6_PASSTHROUGH || ipv6_service == IPV6_DISABLED)
+					continue;
+
+				strlcpy(v6_prefix, nvram_safe_get(ipv6_nvname_by_unit("ipv6_prefix", wan6_unit)), sizeof(v6_prefix));
+				strlcpy(v6_rtr_addr, nvram_safe_get(ipv6_nvname_by_unit("ipv6_rtr_addr", wan6_unit)), sizeof(v6_rtr_addr));
+				v6_prefix_length = nvram_get_int(ipv6_nvname_by_unit("ipv6_prefix_length", wan6_unit)) ?:64;
+
+				if (share_subnet && (v6_prefix_length <= 56 || v6_prefix_div)) {
+					if (v6_prefix[0]) {
+						sdn_prefix_length = mtlan_extend_prefix_by_subnet_idx(v6_prefix, v6_prefix_length, pmtl[i].nw_t.idx, 8, sdn_prefix, sizeof(sdn_prefix));
+ 						if (sdn_prefix_length) {
+							if (pmtl[i].nw_t.addr6[0])
+								snprintf(ip, sizeof(ip), "%s%s/%d", sdn_prefix, pmtl[i].nw_t.addr6, sdn_prefix_length);
+							else
+								snprintf(ip, sizeof(ip), "%s1/%d", sdn_prefix, sdn_prefix_length);
+						}
+					}
+					else if (v6_rtr_addr[0]) {
+						strlcpy(v6_prefix, ipv6_prefix_by_unit(NULL, wan6_unit), sizeof(v6_prefix));
+						sdn_prefix_length = mtlan_extend_prefix_by_subnet_idx(v6_prefix, v6_prefix_length, pmtl[i].nw_t.idx, 8, sdn_prefix, sizeof(sdn_prefix));
+						if (sdn_prefix_length) {
+							if (pmtl[i].nw_t.addr6[0])
+								snprintf(ip, sizeof(ip), "%s%s/%d", sdn_prefix, pmtl[i].nw_t.addr6, sdn_prefix_length);
+							else
+								snprintf(ip, sizeof(ip), "%s1/%d", sdn_prefix, sdn_prefix_length);
+						}
+						if (wan6_unit > WAN_UNIT_MAX)
+							nvram_set(ipv6_nvname_by_unit("ipv6_prefix", wan6_unit), v6_prefix);
+					}
+					else {
+						sdn_prefix_length = mtlan_extend_prefix_by_subnet_idx(v6_ula_random, 48, pmtl[i].nw_t.idx, 16, sdn_prefix, sizeof(sdn_prefix));
+						if (pmtl[i].nw_t.addr6[0])
+							snprintf(ip, sizeof(ip), "%s%s/%d", sdn_prefix, pmtl[i].nw_t.addr6, sdn_prefix_length);
+						else
+							snprintf(ip, sizeof(ip), "%s1/%d", sdn_prefix, sdn_prefix_length);
+					}
+
+					if (wan6_unit < WAN_UNIT_MAX) {
+						cnt++;
+					}
+				}
+#ifdef RTCONFIG_MULTIWAN_IF
+				else if (share_subnet == 0 && wan6_unit != wan_primary_ifunit_ipv6()) {
+					if (v6_rtr_addr[0]) {
+						snprintf(ip, sizeof(ip), "%s/%d", v6_rtr_addr, v6_prefix_length);
+					}
+					else if (v6_prefix[0]) {
+						if (pmtl[i].nw_t.addr6[0])
+							snprintf(ip, sizeof(ip), "%s%s/%d", v6_prefix, pmtl[i].nw_t.addr6, v6_prefix_length);
+						else
+							snprintf(ip, sizeof(ip), "%s1/%d", v6_prefix, v6_prefix_length);
+					}
+					else {
+						sdn_prefix_length = mtlan_extend_prefix_by_subnet_idx(v6_ula_random, 48, pmtl[i].nw_t.idx, 16, sdn_prefix, sizeof(sdn_prefix));
+						if (pmtl[i].nw_t.addr6[0])
+							snprintf(ip, sizeof(ip), "%s%s/%d", sdn_prefix, pmtl[i].nw_t.addr6, sdn_prefix_length);
+						else
+							snprintf(ip, sizeof(ip), "%s1/%d", sdn_prefix, sdn_prefix_length);
+					}
+				}
+#endif
+				else {
+					sdn_prefix_length = mtlan_extend_prefix_by_subnet_idx(v6_ula_random, 48, pmtl[i].nw_t.idx, 16, sdn_prefix, sizeof(sdn_prefix));
+					if (pmtl[i].nw_t.addr6[0])
+						snprintf(ip, sizeof(ip), "%s%s/%d", sdn_prefix, pmtl[i].nw_t.addr6, sdn_prefix_length);
+					else
+						snprintf(ip, sizeof(ip), "%s1/%d", sdn_prefix, sdn_prefix_length);
+				}
+				set_lan6_addr(pmtl[i].nw_t.ifname, ip);
+
+				p = strchr(ip, '/');
+				*p = '\0';
+				snprintf(nv, sizeof(nv), "ipv6_rtr_addr_sdn%d", i);
+				nvram_set(ipv6_nvname_by_unit(nv, wan6_unit), ip);
+			}
+		}
+		FREE_MTLAN((void *)pmtl);
+	}
+
+	return (cnt);
+}
+char* _add_ip6_lansdnaddr()
+{
+	char v6_prefix[INET6_ADDRSTRLEN] = {0};
+	int v6_prefix_length = 0;
+	char v6_rtr_addr[INET6_ADDRSTRLEN] = {0};
+	char v6_ula_random[INET6_ADDRSTRLEN] = {0};
+	char sdn_prefix[INET6_ADDRSTRLEN] = {0};
+	int sdn_prefix_length = 0;
+	static char ip[INET6_ADDRSTRLEN + 4] = {0};
+	char *p;
+	char lan_ifname[IFNAMSIZ] = {0};
+
+	nvram_safe_get_r("lan_ifname", lan_ifname, sizeof(lan_ifname));
+	v6_prefix_length = nvram_get_int(ipv6_nvname("ipv6_prefix_length")) ?:64;
+
+	if (set_ip6_sdnaddr()) {
+		strlcpy(v6_prefix, nvram_safe_get(ipv6_nvname("ipv6_prefix")), sizeof(v6_prefix));
+		strlcpy(v6_rtr_addr, nvram_safe_get(ipv6_nvname("ipv6_rtr_addr")), sizeof(v6_rtr_addr));
+		strlcpy(v6_ula_random, nvram_safe_get(ipv6_nvname("ipv6_ula_random")), sizeof(v6_ula_random));
+
+		if (v6_prefix[0]) {
+			sdn_prefix_length = mtlan_extend_prefix_by_subnet_idx(v6_prefix, v6_prefix_length, 0, 8, sdn_prefix, sizeof(sdn_prefix));
+			if (sdn_prefix_length) {
+				snprintf(ip, sizeof(ip), "%s1/%d", sdn_prefix, sdn_prefix_length);
+				nvram_set_int(ipv6_nvname("ipv6_prefix_length_sdn"), sdn_prefix_length);
+			}
+			else if ((p = nvram_get(ipv6_nvname("ipv6_rtr_addr")))) {
+				snprintf(ip, sizeof(ip), "%s/%d", p, v6_prefix_length);
+			}
+		}
+		else if (v6_rtr_addr[0]) {
+			strlcpy(v6_prefix, ipv6_prefix(NULL), sizeof(v6_prefix));
+			sdn_prefix_length = mtlan_extend_prefix_by_subnet_idx(v6_prefix, v6_prefix_length, 0, 8, sdn_prefix, sizeof(sdn_prefix));
+			if (sdn_prefix_length) {
+				snprintf(ip, sizeof(ip), "%s1/%d", sdn_prefix, sdn_prefix_length);
+				nvram_set_int(ipv6_nvname("ipv6_prefix_length_sdn"), sdn_prefix_length);
+			}
+			else {
+				snprintf(ip, sizeof(ip), "%s/%d", v6_prefix, v6_prefix_length);
+			}
+		}
+		else {
+			sdn_prefix_length = mtlan_extend_prefix_by_subnet_idx(v6_ula_random, 48, 0, 16, sdn_prefix, sizeof(sdn_prefix));
+			snprintf(ip, sizeof(ip), "%s1/%d", sdn_prefix, sdn_prefix_length);
+			nvram_set_int(ipv6_nvname("ipv6_prefix_length_sdn"), sdn_prefix_length);
+		}
+		set_lan6_addr(lan_ifname, ip);
+		p = strchr(ip, '/');
+		*p = '\0';
+		if (!nvram_match(ipv6_nvname("ipv6_rtr_addr"), ip))
+			nvram_set(ipv6_nvname("ipv6_rtr_addr"), ip);
+
+		return (ip);
+	}
+	else {
+		p = (char*)ipv6_router_address(NULL);
+		if (*p) {
+			snprintf(ip, sizeof(ip), "%s/%d", p, (v6_prefix_length > 64 ? v6_prefix_length : 64));
+			set_lan6_addr(lan_ifname, ip);
+			if (!nvram_match(ipv6_nvname("ipv6_rtr_addr"), (char*)p))
+				nvram_set(ipv6_nvname("ipv6_rtr_addr"), (char*)p);
+		}
+
+		return (p);
+	}
+}
+
+#endif
+
 void add_ip6_lanaddr(void)
 {
 	char ip[INET6_ADDRSTRLEN + 4];
