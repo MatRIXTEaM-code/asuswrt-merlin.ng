@@ -404,6 +404,18 @@ static struct wsd_req_info *wsd_req_parse(const char *xml)
 	if (!msgid)
 		return NULL;
 
+	/*
+	 * A WS-Addressing MessageID is expected to be a "urn:uuid:..." value
+	 * (37 bytes), but nothing here enforced any limit, letting a
+	 * request inflate the length of our reply (mild amplification) and
+	 * contributing to the RelatesTo XML-injection fixed below (Issue
+	 * 11). Cap it generously above the expected length rather than
+	 * trusting the request.
+	 */
+#define WSD_MSGID_MAXLEN 256
+	if (msgid_len > WSD_MSGID_MAXLEN)
+		msgid_len = WSD_MSGID_MAXLEN;
+
 	struct wsd_req_info *info = (struct wsd_req_info *) calloc(sizeof *info, 1);
 	if (!info)
 		return NULL;
@@ -546,6 +558,46 @@ static int wsd_send_soap_fault(int fd, struct endpoint *ep, _saddr_t *sa,
 }
 
 /*
+ * XML-escape a string before it is embedded as element content in a
+ * generated SOAP/XML message (Issue 11). Returns a newly malloc()'d
+ * string the caller must free(), or NULL on allocation failure.
+ */
+static char *wsd_xml_escape(const char *s)
+{
+	size_t len = 0;
+
+	for (const char *p = s; *p; p++) {
+		switch (*p) {
+		case '&':  len += 5; break; /* &amp; */
+		case '<':  len += 4; break; /* &lt; */
+		case '>':  len += 4; break; /* &gt; */
+		case '"':  len += 6; break; /* &quot; */
+		case '\'': len += 6; break; /* &apos; */
+		default:   len += 1; break;
+		}
+	}
+
+	char *out = (char *) malloc(len + 1);
+	if (!out)
+		return NULL;
+
+	char *q = out;
+	for (const char *p = s; *p; p++) {
+		switch (*p) {
+		case '&':  q = stpcpy(q, "&amp;");  break;
+		case '<':  q = stpcpy(q, "&lt;");   break;
+		case '>':  q = stpcpy(q, "&gt;");   break;
+		case '"':  q = stpcpy(q, "&quot;"); break;
+		case '\'': q = stpcpy(q, "&apos;"); break;
+		default:   *q++ = *p;               break;
+		}
+	}
+	*q = '\0';
+
+	return out;
+}
+
+/*
  * complete and generate the whole WSD SOAP message
  */
 static int wsd_send_soap_msg(int fd, struct endpoint *ep,
@@ -586,8 +638,24 @@ static int wsd_send_soap_msg(int fd, struct endpoint *ep,
 	uuid_random(msg_id, sizeof msg_id);
 
 	if (relates) {
-		if (asprintf(&soap_relates,
-			"<wsa:RelatesTo>%s</wsa:RelatesTo>", relates) <= 0) {
+		/*
+		 * relates is info->msgid, extracted verbatim from the
+		 * inbound request's <wsa:MessageID> with no escaping. Without
+		 * XML-escaping it here, a crafted MessageID such as
+		 * "x</wsa:RelatesTo><injected>...</injected>" breaks out of
+		 * this element and injects arbitrary XML into our reply
+		 * (Issue 11). Escape it before embedding it.
+		 */
+		char *relates_esc = wsd_xml_escape(relates);
+		if (!relates_esc) {
+			ep->errstr = __FUNCTION__ ": wsd_xml_escape";
+			ep->_errno = ENOMEM;
+			return -1;
+		}
+		int rv = asprintf(&soap_relates,
+			"<wsa:RelatesTo>%s</wsa:RelatesTo>", relates_esc);
+		free(relates_esc);
+		if (rv <= 0) {
 			ep->errstr = __FUNCTION__ ": asprintf";
 			ep->_errno = errno;
 			return -1;
