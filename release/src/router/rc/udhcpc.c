@@ -551,10 +551,26 @@ bound(int renew)
 			char vivso[6 + 64 + 64 + 3];
 			char *ptr = vivso;
 			char *end = ptr + sizeof(vivso);
-			ptr += snprintf(ptr, end - ptr, "%s,", stropt(oui, tmp));
-			ptr += snprintf(ptr, end - ptr, "%s,", stropt(serial, tmp));
-			if ((class = opt_get(viopt->data, viopt->len, 6)))
-				ptr += snprintf(ptr, end - ptr, "%s", stropt(class, tmp));
+			int n;
+			/*
+			 * snprintf() returns the length that *would* have been
+			 * written had the buffer been big enough, not the number
+			 * of bytes actually written. Advancing ptr by that value
+			 * unconditionally (as this code used to) lets
+			 * attacker-controlled DHCP option 125 (oui/serial)
+			 * content push ptr past end; end - ptr then goes negative
+			 * and is reinterpreted as a huge size_t on the next
+			 * snprintf() call, overflowing this stack buffer. Clamp
+			 * ptr to end after each call instead.
+			 */
+			n = snprintf(ptr, end - ptr, "%s,", stropt(oui, tmp));
+			ptr += (n < 0) ? 0 : (n < end - ptr ? n : end - ptr);
+			n = snprintf(ptr, end - ptr, "%s,", stropt(serial, tmp));
+			ptr += (n < 0) ? 0 : (n < end - ptr ? n : end - ptr);
+			if ((class = opt_get(viopt->data, viopt->len, 6))) {
+				n = snprintf(ptr, end - ptr, "%s", stropt(class, tmp));
+				ptr += (n < 0) ? 0 : (n < end - ptr ? n : end - ptr);
+			}
 			nvram_set("vivso", vivso);
 		}
 		free(value);
@@ -1240,10 +1256,19 @@ bound_lan(void)
 			char vivso[6 + 64 + 64 + 3];
 			char *ptr = vivso;
 			char *end = ptr + sizeof(vivso);
-			ptr += snprintf(ptr, end - ptr, "%s,", stropt(oui, tmp));
-			ptr += snprintf(ptr, end - ptr, "%s,", stropt(serial, tmp));
-			if ((class = opt_get(viopt->data, viopt->len, 6)))
-				ptr += snprintf(ptr, end - ptr, "%s", stropt(class, tmp));
+			int n;
+			/* See the matching comment in bound_lan() above: snprintf()'s
+			 * return value must be clamped before advancing ptr, or
+			 * attacker-controlled DHCP option 125 content can overflow
+			 * this stack buffer. */
+			n = snprintf(ptr, end - ptr, "%s,", stropt(oui, tmp));
+			ptr += (n < 0) ? 0 : (n < end - ptr ? n : end - ptr);
+			n = snprintf(ptr, end - ptr, "%s,", stropt(serial, tmp));
+			ptr += (n < 0) ? 0 : (n < end - ptr ? n : end - ptr);
+			if ((class = opt_get(viopt->data, viopt->len, 6))) {
+				n = snprintf(ptr, end - ptr, "%s", stropt(class, tmp));
+				ptr += (n < 0) ? 0 : (n < end - ptr ? n : end - ptr);
+			}
 			nvram_set("vivso", vivso);
 		}
 		free(value);
