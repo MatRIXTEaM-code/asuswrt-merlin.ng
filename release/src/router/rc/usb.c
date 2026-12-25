@@ -2125,6 +2125,18 @@ int mount_partition(char *dev_name, int host_num, char *dsc_name, char *pt_name,
 			if (!isalnum(*ptr) && !strchr("+-&.@()", *ptr))
 				*ptr = '_';
 		}
+		/*
+		 * The allow-list above permits '.', so a filesystem volume
+		 * labeled exactly "." or ".." passes through untouched and
+		 * POOL_MOUNT_ROOT "/" the_label resolves to POOL_MOUNT_ROOT
+		 * itself or its parent (e.g. "/tmp" instead of a fresh
+		 * subdirectory under it) - a one-level path traversal via a
+		 * crafted USB volume label (Issue 9). Reject those two
+		 * special path components explicitly, same as any other
+		 * path-traversal defense.
+		 */
+		if (strcmp(the_label, ".") == 0 || strcmp(the_label, "..") == 0)
+			the_label[0] = '_';
 		snprintf(mountpoint, sizeof(mountpoint), "%s/%s", POOL_MOUNT_ROOT, the_label);
 
 		int the_same_name = 0;
