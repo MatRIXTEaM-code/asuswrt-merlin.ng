@@ -231,7 +231,23 @@ char *processPacket(int sockfd, char *pdubuf, unsigned short cli_port, char *cli
 		phdr_ex = (IBOX_COMM_PKT_HDR_EX *)pdubuf;	
 		
 		// Check Mac Address
-		if (memcmp(phdr_ex->MacAddress, mac, 6)==0)
+		/*
+		 * This comparison was inverted (Issue 10): it rejected the
+		 * request only when the caller supplied the router's own,
+		 * correct MAC address, and accepted every other value -
+		 * combined with the password check below being fully
+		 * commented out, this amounted to no authentication at all
+		 * for every command reaching this point. Require the caller
+		 * to actually know the router's MAC (memcmp == 0) instead of
+		 * rejecting only when they do.
+		 *
+		 * Note: the real password check further down is still
+		 * disabled, same as upstream - re-enabling it may break
+		 * ASUS's own device-discovery tools if they never send a
+		 * Password field, so that's left as a separate, deliberate
+		 * decision rather than silently changed here.
+		 */
+		if (memcmp(phdr_ex->MacAddress, mac, 6)!=0)
 		{
 			_dprintf("Mac Error %2x%2x%2x%2x%2x%2x\n",
 				(unsigned char)phdr_ex->MacAddress[0],
@@ -243,12 +259,12 @@ char *processPacket(int sockfd, char *pdubuf, unsigned short cli_port, char *cli
 				);
 			return NULL;
 		}
-		
+
 		// Check Password
 		//if (strcmp(phdr_ex->Password, "admin")!=0)
 		//{
 		//	phdr_res->OpCode = phdr->OpCode | NET_RES_ERR_PASSWORD;
-		//	_dprintf("Password Error %s\n", phdr_ex->Password);	
+		//	_dprintf("Password Error %s\n", phdr_ex->Password);
 		//	return NULL;
 		//}
 		phdr_res->Info = phdr_ex->Info;
