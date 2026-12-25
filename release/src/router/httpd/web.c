@@ -7270,6 +7270,9 @@ ej_dhcpLeaseInfo(int eid, webs_t wp, int argc, char_t **argv)
 	char *hwaddr, *ipaddr, *name, *next;
 	unsigned int expires;
 	int ret = 0;
+	int name_len;
+	char name_tmp[MAX_LINE_SIZE];
+	char *name_buf = name_tmp;
 
 	if (!nvram_get_int("dhcp_enable_x") || !is_router_mode())
 		return ret;
@@ -7298,21 +7301,43 @@ ej_dhcpLeaseInfo(int eid, webs_t wp, int argc, char_t **argv)
 		} else if (inet_pton(AF_INET, ipaddr, &addr4) == 0)
 			continue;
 
+		/*
+		 * name (the DHCP client hostname) is attacker-controlled: a
+		 * relaxed hostname check in dnsmasq allows characters like
+		 * '<', '>' and quotes through into the leases file. Percent-
+		 * encode it the same way ej_dhcpLeaseMacList() already does
+		 * before writing it into XML/JS output below, instead of
+		 * interpolating it verbatim (Issue 8).
+		 */
+		name_len = strlen(name) * sizeof(char)*3 + sizeof(char);
+		if (name_len > sizeof(name_tmp)) {
+			if (name_buf != name_tmp)
+				free(name_buf);
+			name_buf = (char *)malloc(name_len);
+			if (name_buf == NULL) {
+				csprintf("No memory.\n");
+				break;
+			}
+		}
+		char_to_ascii_safe(name_buf, name, name_len);
 
 		if(hook_get_json == 1){
 			client_info = json_object_new_array();
 			json_object_array_add(client_info, json_object_new_string(hwaddr));
-			json_object_array_add(client_info, json_object_new_string(name));
+			json_object_array_add(client_info, json_object_new_string(name_buf));
 			json_object_array_add(dhcpLeaseInfo, client_info);
 		}else{
 			ret += websWrite(wp,
 				"<client>\n"
 				    "<mac>value=%s</mac>\n"
 				    "<hostname>value=%s</hostname>\n"
-				"</client>\n", hwaddr, name);
+				"</client>\n", hwaddr, name_buf);
 		}
 	}
 	fclose(fp);
+
+	if (name_buf != name_tmp)
+		free(name_buf);
 
 	if(hook_get_json == 1){
 		websWrite(wp,"%s", json_object_to_json_string(dhcpLeaseInfo));
@@ -7468,6 +7493,9 @@ ej_IP_dhcpLeaseInfo(int eid, webs_t wp, int argc, char_t **argv)
 	char *ipaddr, *name, *next;
 	unsigned int expires;
 	int ret = 0;
+	int name_len;
+	char name_tmp[MAX_LINE_SIZE];
+	char *name_buf = name_tmp;
 
 	if (!nvram_get_int("dhcp_enable_x") || !is_router_mode())
 		return (ret + websWrite(wp, "[]"));
@@ -7493,16 +7521,39 @@ ej_IP_dhcpLeaseInfo(int eid, webs_t wp, int argc, char_t **argv)
 		} else if (inet_pton(AF_INET, ipaddr, &addr4) == 0)
 			continue;
 
+		/*
+		 * name (the DHCP client hostname) is attacker-controlled and
+		 * is interpolated below into a JS array literal (hook_get_json
+		 * == 0 branch, which is executable JS, not JSON) as well as
+		 * into the hook_get_json == 1 branch, neither of which escape
+		 * it. Percent-encode it the same way ej_dhcpLeaseMacList()
+		 * already does, instead of interpolating it verbatim (Issue 8).
+		 */
+		name_len = strlen(name) * sizeof(char)*3 + sizeof(char);
+		if (name_len > sizeof(name_tmp)) {
+			if (name_buf != name_tmp)
+				free(name_buf);
+			name_buf = (char *)malloc(name_len);
+			if (name_buf == NULL) {
+				csprintf("No memory.\n");
+				break;
+			}
+		}
+		char_to_ascii_safe(name_buf, name, name_len);
+
 		if(hook_get_json == 1)
-			ret += websWrite(wp,"[\"%s\", \"%s\"],", ipaddr, name);
+			ret += websWrite(wp,"[\"%s\", \"%s\"],", ipaddr, name_buf);
 		else
-			ret += websWrite(wp,"['%s', '%s'],", ipaddr, name);
+			ret += websWrite(wp,"['%s', '%s'],", ipaddr, name_buf);
 	}
 	if(hook_get_json == 1)
 		ret += websWrite(wp, "[\"\", \"\"]]");
 	else
 		ret += websWrite(wp, "['', '']];");
 	fclose(fp);
+
+	if (name_buf != name_tmp)
+		free(name_buf);
 
 	return ret;
 }
