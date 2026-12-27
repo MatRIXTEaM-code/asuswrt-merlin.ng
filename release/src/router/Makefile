@@ -8559,7 +8559,13 @@ haveged-clean:
 
 wsdd2:
 	@$(SEP)
-	$(MAKE) CFLAGS+="-DASUSWRT -Os -std=gnu99" -C $@
+	# Hardening: wsdd2's own Makefile builds CFLAGS/LDFLAGS from
+	# scratch (`?=` against values this rule's CFLAGS+= already locks in
+	# via the command line, and it never references $(EXTRACFLAGS) /
+	# $(EXTRALDFLAGS) at all) -- so common.mak's defaults never reach it.
+	# Pass the hardening flags here instead, where they're guaranteed to
+	# win over anything in wsdd2/Makefile.
+	$(MAKE) CFLAGS+="-DASUSWRT -Os -std=gnu99 -D_FORTIFY_SOURCE=2" LDFLAGS+="-Wl,-z,relro,-z,now" -C $@
 
 wsdd2-install:
 	install -D wsdd2/wsdd2 $(INSTALLDIR)/wsdd2/usr/sbin/wsdd2
