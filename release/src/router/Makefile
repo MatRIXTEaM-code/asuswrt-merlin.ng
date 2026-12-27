@@ -279,7 +279,10 @@ endif
 endif
 ifeq ($(HND_ROUTER),y)
 export EXTRA_NV_LDFLAGS := -L$(TOP_PLATFORM)/wlcsm -lwlcsm
-export EXTRALDFLAGS = -lgcc_s
+# Hardening: was "=" (overwrite), which silently discarded the
+# -Wl,-z,relro,-z,now default set in common.mak before this line runs.
+# "+=" so both apply.
+export EXTRALDFLAGS += -lgcc_s
 export LD_LIBRARY_PATH := $(TOOLCHAIN)/lib
 export BASEDIR := $(SRCBASE)/../
 else
@@ -287,7 +290,9 @@ include $(SRCBASE)/makefiles/WLAN_Common.mk
 export BASEDIR := $(WLAN_TreeBaseA)
 export LINUXDIR := $(SRCBASE)/linux/linux-2.6.36
 
-export EXTRALDFLAGS = -lgcc_s
+# Hardening: same overwrite-vs-append fix as the HND_ROUTER branch above,
+# for consistency (not exercised by our HND build, but same bug pattern).
+export EXTRALDFLAGS += -lgcc_s
 ifeq ($(BCM_502L07P2),y)
 export EXTRALDFLAGS2 = -L$(TOP_PLATFORM)/nvram$(BCMEX)$(EX7) -lnvram -L$(TOP)/shared -lshared -L$(TOP_PLATFORM)/ethctl_lib -lethctl
 else
