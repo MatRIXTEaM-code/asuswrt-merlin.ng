@@ -16,6 +16,19 @@ else
 export TOP_PLATFORM := $(TOP)
 endif
 
+# Hardening defaults: every component Makefile that already
+# plumbs $(EXTRACFLAGS)/$(EXTRALDFLAGS) through to its own CFLAGS/LDFLAGS
+# (confirmed: httpd, rc) picks these up automatically. Components that
+# build their own CFLAGS/LDFLAGS from scratch (wsdd2, dnsmasq, ...) are
+# NOT covered by this and need their own explicit flags -- see the
+# per-component edits in this same commit series for the ones we've
+# already verified end-to-end (rc, wsdd2). `?=` so an explicit
+# command-line/profile override still wins.
+EXTRACFLAGS ?= -D_FORTIFY_SOURCE=2
+EXTRALDFLAGS ?= -Wl,-z,relro,-z,now
+export EXTRACFLAGS
+export EXTRALDFLAGS
+
 -include $(TOP)/.config
 -include $(SRCBASE)/.config
 -include $(SRCBASE)/profile.mak
