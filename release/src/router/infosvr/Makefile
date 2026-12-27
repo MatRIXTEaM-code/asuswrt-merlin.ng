@@ -21,11 +21,20 @@ CFLAGS += -I$(TOP)/openssl/include
 CFLAGS += -I$(TOP)/json-c
 endif
 CFLAGS += $(PRIVATE_EXTRACFLAGS)
+# Hardening: this Makefile uses $(PRIVATE_EXTRACFLAGS), not
+# $(EXTRACFLAGS), and its LDFLAGS below never references
+# $(EXTRALDFLAGS) -- so common.mak's defaults don't reach infosvr.
+# Set directly rather than relying on variable plumbing we can't
+# confirm without a full rebuild (infosvr is one of the Issue 10
+# binaries we've already verified end-to-end on real hardware, so it
+# gets the same explicit treatment as rc).
+CFLAGS += -D_FORTIFY_SOURCE=2
 ifeq ($(RTCONFIG_BCMWL6),y)
 CFLAGS  += -I$(SRCBASE)/shared/bcmwifi/include
 endif
 CFLAGS  += -Dlinux -DNO_PARALLEL -DPRNINFO
-LDFLAGS = -L$(TOP)/shared -lshared -L$(TOP_PLATFORM)/nvram${BCMEX}$(EX7) -lnvram 
+LDFLAGS = -L$(TOP)/shared -lshared -L$(TOP_PLATFORM)/nvram${BCMEX}$(EX7) -lnvram
+LDFLAGS += -Wl,-z,relro,-z,now
 ifeq ($(RTCONFIG_BCM_502L07P2),y)
 LDFLAGS += -L$(TOP_PLATFORM)/ethctl_lib -lethctl
 endif
