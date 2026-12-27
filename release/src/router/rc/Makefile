@@ -83,6 +83,11 @@ LDFLAGS = -L$(TOP_PLATFORM)/nvram${BCMEX} -lnvram -L$(TOP)/shared -lshared -lcry
 else
 LDFLAGS = -L$(TOP_PLATFORM)/nvram${BCMEX}${EX7} -lnvram -L$(TOP)/shared -lshared -lcrypt -ldl
 endif
+# Hardening: rc builds its own LDFLAGS from scratch rather than
+# pulling in $(EXTRALDFLAGS), so the global common.mak default doesn't
+# reach it -- add full RELRO explicitly. Applies to both `rc` and the
+# WPS pbcd helper built in this same Makefile (both consume this var).
+LDFLAGS += -Wl,-z,relro,-z,now
 
 ifeq ($(HND_ROUTER),y)
 CFLAGS += -I$(HND_SRC)/userspace/public/include -I$(HND_SRC)/userspace/public/include/linux -I$(HND_SRC)/userspace/private/include
