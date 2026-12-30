@@ -103,7 +103,7 @@ static int dump_file(webs_t wp, char *filename)
 		
 	while (fgets(buf, MAX_LINE_SIZE, fp)!=NULL)
 	{	 	
-	    ret += websWrite(wp, buf);
+	    ret += websWrite(wp, "%s", buf);  /* buf is file content, not a literal */
 	}		    				     		
 	 
 	fclose(fp);		
@@ -236,7 +236,7 @@ int ej_get_isp_list(int eid, webs_t wp, int argc, char_t **argv){
 			ret_fgets = fgets(bufIsp,sizeof(bufIsp),fpIsp);
 			if (ret_fgets != NULL)
 			{
-				websWrite(wp, bufIsp);
+				websWrite(wp, "%s", bufIsp);  /* bufIsp is file content, not a literal */
 				websWrite(wp, "\n");
 			}
 		}
@@ -271,7 +271,7 @@ int ej_get_isp_dhcp_opt_list(int eid, webs_t wp, int argc, char_t **argv){
 			ret_fgets = fgets(bufIsp,sizeof(bufIsp),fpIsp);
 			if (ret_fgets != NULL)
 			{
-				websWrite(wp, bufIsp);
+				websWrite(wp, "%s", bufIsp);  /* bufIsp is file content, not a literal */
 				websWrite(wp, "\n");
 			}
 		}

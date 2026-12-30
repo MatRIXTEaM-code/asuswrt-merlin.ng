@@ -1127,7 +1127,9 @@ void websApply(webs_t wp, char_t *url)
 
      while (fgets(buf, sizeof(buf), fp))
      {
-	websWrite(wp, buf);
+	/* buf is file content, not a literal: never use it as the format string
+	 * (same class of bug fixed upstream for ej_dump/ftpServerTree_cgi). */
+	websWrite(wp, "%s", buf);
      }
 
      websDone(wp, 200);
@@ -12391,7 +12393,8 @@ static int ej_get_simact1_result(int eid, webs_t wp, int argc, char_t **argv){
 			if(len > 0){
 				if(buf[len] == '\n' || buf[len] == '\r')
 					buf[len] = '\0';
-				websWrite(wp, buf);
+				/* buf is modem action-result file content, not a literal. */
+				websWrite(wp, "%s", buf);
 				break;
 			}
 		}
@@ -39544,7 +39547,7 @@ ej_get_vpnc_status(int eid, webs_t wp, int argc, char **argv)
 		if(!prof[i].active)
 		{
 			snprintf(tmp, sizeof(tmp), i? "<5>0>%d": "5>0>%d", prof[i].vpnc_idx);
-			websWrite(wp, tmp);
+			websWrite(wp, "%s", tmp);
 		}
 		else
 		{
