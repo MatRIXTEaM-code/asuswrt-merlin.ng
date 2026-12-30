@@ -20,6 +20,7 @@
  */
 
 #include <string.h>
+#include <stddef.h>
 #include <time.h>
 #include <malloc.h>
 #include <errno.h>
@@ -90,12 +91,15 @@ ifa_sa_len (sa_family_t family, int len)
       size = sizeof (struct sockaddr_in6);
       break;
     case AF_PACKET:
-      size = (size_t) (((struct sockaddr_ll *) NULL)->sll_addr) + len;
+      /* offsetof(), not a real NULL dereference: computes where sll_addr
+       * starts within the struct. The old (((T*)NULL)->member) spelling
+       * does the same thing but reads as an actual null-pointer access. */
+      size = offsetof (struct sockaddr_ll, sll_addr) + len;
       if (size < sizeof (struct sockaddr_ll))
 	size = sizeof (struct sockaddr_ll);
       break;
     default:
-      size = (size_t) (((struct sockaddr *) NULL)->sa_data) + len;
+      size = offsetof (struct sockaddr, sa_data) + len;
       if (size < sizeof (struct sockaddr))
 	size = sizeof (struct sockaddr);
     }

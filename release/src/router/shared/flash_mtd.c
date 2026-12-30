@@ -154,7 +154,9 @@ int flash_mtd_init_info(void)
 	}
 
 	total_sz = 0;
-	for (i = 0; i < NUM_INFO+1; i++) {
+	/* info[] has NUM_INFO elements (valid indices 0..NUM_INFO-1); this
+	 * loop read one past the end of the array. */
+	for (i = 0; i < NUM_INFO; i++) {
 		total_sz += info[i].size;
 	}
 

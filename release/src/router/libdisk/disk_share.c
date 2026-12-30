@@ -2847,6 +2847,15 @@ extern int mod_account(const char *const account, const char *const new_account,
 
 			char *set_passwd;
 			char ascii_user[128], ascii_passwd[128];
+#ifdef RTCONFIG_NVRAM_ENCRYPT
+			/* Declared here (not inside the if-block below) so it's
+			 * still in scope at the snprintf/sprintf(set_passwd) uses
+			 * further down this loop iteration - set_passwd used to be
+			 * left pointing at this buffer after it had already gone
+			 * out of scope, corrupting the stored account password
+			 * with whatever the stack held afterwards. */
+			char enc_passwd[256] = {0};
+#endif
 
 			memset(ascii_user, 0, sizeof(ascii_user));
 			if(new_account != NULL && strlen(new_account) > 0)
@@ -2859,8 +2868,6 @@ extern int mod_account(const char *const account, const char *const new_account,
 				char_to_ascii_safe(ascii_passwd, new_password, sizeof(ascii_passwd));
 
 #ifdef RTCONFIG_NVRAM_ENCRYPT
-				char enc_passwd[256] = {0};
-
 				memset(enc_passwd, 0, sizeof(enc_passwd));
 				pw_enc(ascii_passwd, enc_passwd, 1);
 				set_passwd = enc_passwd;
