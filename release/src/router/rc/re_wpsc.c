@@ -389,7 +389,10 @@ static void auto_detect_ssid(unit) {
 	}
 
 
-	free( file_name );
+	/* file_name is the stack array "char file_name[128]" declared above,
+	 * not a malloc()'d pointer - free()ing it is undefined behaviour
+	 * (glibc aborts on the invalid chunk header). No free is needed; the
+	 * buffer is just reused by the next sprintf(). */
 	sprintf(file_name, "wlc%d_ssid", unit);
 	ssid_buf = nvram_safe_get(file_name);
 

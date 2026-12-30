@@ -1976,7 +1976,7 @@ get_virtual_ip_format(char *virtual_subnet)
 		mask_tmp -= 8;
 	}
 	else{
-		i = mask_1;
+		i = mask_tmp; /* was erroneously 'i = mask_1' (mask_1 not yet set here) */
 		while (i > 0){
 			bitpatten = bitpatten >> 1;
 			i--;
@@ -1989,7 +1989,7 @@ get_virtual_ip_format(char *virtual_subnet)
 		mask_tmp -= 8;
 	}
 	else{
-		i = mask_2;
+		i = mask_tmp; /* was erroneously 'i = mask_2' (mask_2 not yet set here) */
 		while (i > 0){
 			bitpatten = bitpatten >> 1;
 			i--;
@@ -2002,7 +2002,7 @@ get_virtual_ip_format(char *virtual_subnet)
 		mask_tmp -= 8;
 	}
 	else{
-		i = mask_3;
+		i = mask_tmp; /* was erroneously 'i = mask_3' (mask_3 not yet set here) */
 		int bitpatten = 0xff00; 
 		while (i > 0){
 			bitpatten = bitpatten >> 1;

@@ -82,7 +82,7 @@ void free_event_list(pc_event_s **target_list){
 pc_event_s *get_event_list(pc_event_s **target_list, char *target_string){
 	char word[4096], *next_word;
 	pc_event_s **follow_e_list;
-	int i, n_t;
+	int i = 0, n_t;
 	char *ptr, *ptr_end, bak;
 
 	if(target_list == NULL || target_string == NULL)
