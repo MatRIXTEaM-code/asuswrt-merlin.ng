@@ -35207,7 +35207,9 @@ ej_get_wiredclientlist(int eid, webs_t wp, int argc, char **argv){
 	amasWiredClientList = json_object_new_object();
 	amasWiredClientList_status = get_amas_wired_client_info(amasWiredClientList, AMAS_JSON_PAP_KEY);
 	if(amasWiredClientList_status)
-		websWrite(wp, json_object_get_string(amasWiredClientList));
+		/* JSON text built from AiMesh node-reported client info (MACs,
+		 * node IDs): not a literal, never use it as the format string. */
+		websWrite(wp, "%s", json_object_get_string(amasWiredClientList));
 	else
 		websWrite(wp, "{}");
 
