@@ -28,6 +28,7 @@
 #include <shutils.h>
 #include "netool.h"
 #include <sys/wait.h>
+#include <ctype.h>
 
 #define MyDBG(fmt,args...) \
 	if(f_exists(NETOOL_DEBUG) > 0) { \
@@ -259,17 +260,45 @@ static int do_ping(void *rInfo)
 	
 }
 
+/*
+ * req->target (and req->interface) come from the authenticated netool.cgi web handler,
+ * gated there only by the closed-source check_cmd_whitelist() -- it has no definition
+ * anywhere in this GPL tree, so its exact blocked character set can't be audited here.
+ * All three callers below splice this value, unquoted, straight into a shell command
+ * string passed to system(), so treat it as untrusted here too: allow only characters
+ * that a real IPv4/IPv6 address, hostname, or network interface name can legitimately
+ * contain. Rejects shell metacharacters outright as defense-in-depth regardless of
+ * what check_cmd_whitelist() does or doesn't already catch.
+ */
+static int is_safe_netool_arg(const char *s)
+{
+	if (s == NULL || *s == '\0')
+		return 1; /* empty is fine; callers supply their own defaults/flags */
+
+	for (; *s; s++) {
+		if (!(isalnum((unsigned char)*s) || *s == '.' || *s == ':' ||
+		      *s == '-' || *s == '_'))
+			return 0;
+	}
+	return 1;
+}
+
 static int do_ping_normal(void *rInfo)
 {
 	char cmd[256]={0};
 	char ifpara[16]={0};
 	char result_path[64]={0};
-	
+
 	REQUEST_INFO_T *req = rInfo;
-	
+
+	if (!is_safe_netool_arg(req->target) || !is_safe_netool_arg(req->interface)) {
+		ErrorMsg("netool: rejected unsafe ping target/interface\n");
+		return -1;
+	}
+
 	snprintf(result_path, sizeof(result_path), NETOOL_RESULT_DIR"/%s", NETOOL_RESULT_PING_NORMAL_LOG);
 	unlink(result_path);
-	
+
 	if (!strcmp(req->interface, "")) {
 		snprintf(ifpara, sizeof(ifpara), "%s", "");
 	} else {
@@ -295,10 +324,15 @@ static int do_traceroute_normal(void *rInfo)
 	char result_path[64]={0};
 	
 	REQUEST_INFO_T *req = rInfo;
-	
+
+	if (!is_safe_netool_arg(req->target) || !is_safe_netool_arg(req->interface)) {
+		ErrorMsg("netool: rejected unsafe traceroute target/interface\n");
+		return -1;
+	}
+
 	snprintf(result_path, sizeof(result_path), NETOOL_RESULT_DIR"/%s", NETOOL_RESULT_TRACERT_NORMAL_LOG);
 	unlink(result_path);
-	
+
 	if (!strcmp(req->interface, "")) {
 		snprintf(ifpara, sizeof(ifpara), "%s", "");
 	} else {
@@ -329,11 +363,16 @@ static int do_nslookup(void *rInfo)
 	char result_path[64]={0};
 	
 	REQUEST_INFO_T *req = rInfo;
-	
+
+	if (!is_safe_netool_arg(req->target)) {
+		ErrorMsg("netool: rejected unsafe nslookup target\n");
+		return -1;
+	}
+
 	snprintf(result_path, sizeof(result_path), NETOOL_RESULT_DIR"/%s", NETOOL_RESULT_NSLOOKUP_LOG);
 	unlink(result_path);
-	
-	snprintf(cmd, sizeof(cmd), "nslookup %s > %s 2>&1 && echo 'XU6J03M6' >> %s &", 
+
+	snprintf(cmd, sizeof(cmd), "nslookup %s > %s 2>&1 && echo 'XU6J03M6' >> %s &",
 				    req->target, result_path, result_path);
 	MyDBG("Cmd: %s\n", cmd);
 	if (system(cmd) < 0) {

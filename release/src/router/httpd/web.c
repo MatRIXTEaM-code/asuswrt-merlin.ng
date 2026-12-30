@@ -8474,9 +8474,17 @@ netool(webs_t wp, char_t *urlPrefix, char_t *webDir, int arg, char_t *url, char_
 		return;
 	}
 	
-	snprintf(req_t.ver, sizeof(req_t.ver), ver);
-	snprintf(req_t.target, sizeof(req_t.target), target);
+	snprintf(req_t.ver, sizeof(req_t.ver), "%s", ver);
+	snprintf(req_t.target, sizeof(req_t.target), "%s", target);
 	snprintf(req_t.interface, sizeof(req_t.interface), "%s", (!strcmp(interface,"")) ? "" : interface);
+
+	/* target doubles as a result-log filename in REQ_GET_RESULT below; check_cmd_whitelist()
+	 * is not part of this GPL tree so its exact character set can't be audited here. Reject
+	 * path separators/traversal defensively regardless of what it already blocks. */
+	if (strchr(target, '/') != NULL || strstr(target, "..") != NULL) {
+		websWrite(wp, "{\"successful\":\"0\"}");
+		return;
+	}
 	
 	if (atoi(type) == REQ_PING_MODE) {
 		
