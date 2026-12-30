@@ -1823,6 +1823,17 @@ void update_wgs_client_ep()
 		snprintf(s_prefix, sizeof(s_prefix), "%s%d_", WG_SERVER_NVRAM_PREFIX, s_unit);
 		_wg_server_get_endpoint(s_prefix, address, sizeof(address));
 
+		/* ep_mode==2 ("Custom") reads this straight out of an admin-settable NVRAM
+		 * free-text field with no validation (see _wg_server_get_endpoint()), and it
+		 * is spliced below into a single-quoted sed -i script run via system(). An
+		 * endpoint value containing a single quote breaks out of that quoting and
+		 * injects arbitrary shell commands. Refuse to proceed unless it's actually a
+		 * valid IP or hostname. */
+		if (address[0] != '\0' && !is_valid_ip(address) && !is_valid_hostname(address)) {
+			_dprintf("[%s] refusing unsafe wg server endpoint value for %s\n", __FUNCTION__, s_prefix);
+			continue;
+		}
+
 		if (is_valid_ip6(address))
 			snprintf(ep, sizeof(ep), "[%s]", address);
 		else
