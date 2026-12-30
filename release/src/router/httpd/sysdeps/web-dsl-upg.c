@@ -498,10 +498,15 @@ void do_upgrade_adsldrv(void)
 
 	if (update_tc_fw == 0) return;	
 
+	ipaddr[0] = '\0';
 	fp = fopen("/tmp/adsl/tc_ip_addr.txt","r");
-	if (fp == NULL) chk_image_err = 1;
-	fgets(ipaddr,sizeof(ipaddr),fp);
-	fclose(fp);
+	if (fp == NULL) {
+		chk_image_err = 1;
+	} else {
+		if (fgets(ipaddr,sizeof(ipaddr),fp) == NULL)
+			ipaddr[0] = '\0';
+		fclose(fp);
+	}
 
 	// if adsl fw IP address is different, user should update to a new router fw first
 	if (strncmp(ipaddr,ADSL_FW_IP_PREFIX,sizeof(ADSL_FW_IP_PREFIX)-1)!=0) chk_image_err = 1;

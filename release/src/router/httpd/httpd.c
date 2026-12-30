@@ -573,11 +573,11 @@ page_default_redirect(int fromapp_flag, char* url)
 	char inviteCode[256]={0};
 
 	if(check_xss_blacklist(url, 1)){
-		strncpy(login_url, indexpage, sizeof(login_url));
+		snprintf(login_url, sizeof(login_url), "%s", indexpage); /* ensure NUL-termination; login_url is later read as a C string */
 		url = indexpage;
 	}
 	else
-		strncpy(login_url, url, sizeof(login_url));
+		snprintf(login_url, sizeof(login_url), "%s", url); /* ensure NUL-termination; login_url is later read as a C string */
 
 	if(fromapp_flag == 0){
 		snprintf(inviteCode, sizeof(inviteCode), "<script>top.location.href='/page_default.cgi?url=%s';</script>", url);
@@ -611,9 +611,9 @@ send_login_page(int fromapp_flag, int error_status, char* url, char* file, int l
 	}
 
 	if(url == NULL)
-		strncpy(login_url, indexpage, sizeof(login_url));
+		snprintf(login_url, sizeof(login_url), "%s", indexpage); /* ensure NUL-termination; login_url is later read as a C string */
 	else
-		strncpy(login_url, url, sizeof(login_url));
+		snprintf(login_url, sizeof(login_url), "%s", url); /* ensure NUL-termination; login_url is later read as a C string */
 
 	login_dt = lock_time;
 

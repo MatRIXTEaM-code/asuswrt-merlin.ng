@@ -810,7 +810,9 @@ void GetPhyStatus_rtk(int *states)
 		/* R0 R1 R2 R3 B4 B0 B1 B2 B3 */
 		/* L8 L7 L6 L5 L4 L3 L2 L1 W0 */
 
-		const int porder[4] = {3,2,1,0};
+		/* static: porder's address is kept in 'o' past this block's
+		 * scope, so a plain local array here would leave 'o' dangling. */
+		static const int porder[4] = {3,2,1,0};
 		o = porder;
 
 		break;
@@ -821,14 +823,14 @@ void GetPhyStatus_rtk(int *states)
 		/* R3 R2 R1 R0 B3 B2 B1 B0 B4 */
 		/* L8 L7 L6 L5 L4 L3 L2 L1 W0 */
 
-		const int porder[4] = {0,1,2,3};
+		static const int porder[4] = {0,1,2,3};
 		o = porder;
 
 		break;
 		}
 	default:
 		{
-		const int porder[4] = {0,1,2,3};
+		static const int porder[4] = {0,1,2,3};
 		o = porder;
 
 		break;

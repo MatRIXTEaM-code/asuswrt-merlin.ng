@@ -339,7 +339,7 @@ on_receive(int sockfd, unsigned char **data)
 static int
 connect_to_server(uint32 nport, char *straddrs)
 {
-	int			res, valopt, sockfd;
+	int			res, valopt = 0, sockfd;
 	long			arg;
 	socklen_t		lon;
 	fd_set			readfds;
