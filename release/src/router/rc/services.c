@@ -26177,6 +26177,23 @@ overwrite_fbwifi_ssid(void) {
 #endif
 
 #ifdef RTCONFIG_CFGSYNC
+#ifdef RTCONFIG_AMAS
+static int cfgsync_supports_cap(void)
+{
+	int mode = getAmasSupportMode();
+
+	if (!(mode & AMAS_CAP))
+		return 0;
+
+	/* httpd trusts a cached zero even when cfg_server can run. */
+	if ((mode == AMAS_CAP || mode == (AMAS_CAP | AMAS_RE)) &&
+	    nvram_match("amas_support", "0"))
+		nvram_set_int("amas_support", mode);
+
+	return 1;
+}
+#endif
+
 int start_cfgsync(void)
 {
 
@@ -26198,7 +26215,7 @@ int start_cfgsync(void)
 			/* stop bluetoothd after first time amesh setting(for CAP only, RE will reboot) */
 			if (nvram_match("x_Setting", "1") && pids("bluetoothd")) killall_tk("bluetoothd");
 #endif
-		if (!(getAmasSupportMode() & AMAS_CAP)) {
+		if (!cfgsync_supports_cap()) {
 			_dprintf("not support CAP, don't start cfg_server\n");
 			return 0;
 		}
@@ -26224,7 +26241,7 @@ int start_cfgsync(void)
 #if defined(RTCONFIG_WIFI_SON)
 		if(!nvram_match("wifison_ready", "1"))
 #endif
-		if (!(getAmasSupportMode() & AMAS_CAP)) {
+		if (!cfgsync_supports_cap()) {
 			_dprintf("not support CAP, don't start cfg_server\n");
 			return 0;
 		}
