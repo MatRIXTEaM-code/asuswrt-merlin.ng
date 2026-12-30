@@ -257,6 +257,34 @@ function applyRule(){
 						</td>
 					</tr>
 				</table>
+				<table width="100%" border="1" align="center" cellpadding="4" cellspacing="0" bordercolor="#6b8fa3"  class="FormTable" style="margin-top:8px;">
+                                        <thead>
+						<tr>
+							<td colspan="2">Debug Logging (default: No; takes effect next time the service restarts)</td>
+						</tr>
+					</thead>
+					<tr>
+						<th>DDNS</th>
+						<td>
+							<input type="radio" name="ddns_debug" class="input" value="1" <% nvram_match_x("", "ddns_debug", "1", "checked"); %>><#checkbox_Yes#>
+							<input type="radio" name="ddns_debug" class="input" value="0" <% nvram_match_x("", "ddns_debug", "0", "checked"); %>><#checkbox_No#>
+						</td>
+					</tr>
+					<tr>
+						<th>Stubby (DNS over TLS)</th>
+						<td>
+							<input type="radio" name="stubby_debug" class="input" value="1" <% nvram_match_x("", "stubby_debug", "1", "checked"); %>><#checkbox_Yes#>
+							<input type="radio" name="stubby_debug" class="input" value="0" <% nvram_match_x("", "stubby_debug", "0", "checked"); %>><#checkbox_No#>
+						</td>
+					</tr>
+					<tr>
+						<th>DHCPv6 client</th>
+						<td>
+							<input type="radio" name="ipv6_debug" class="input" value="1" <% nvram_match_x("", "ipv6_debug", "1", "checked"); %>><#checkbox_Yes#>
+							<input type="radio" name="ipv6_debug" class="input" value="0" <% nvram_match_x("", "ipv6_debug", "0", "checked"); %>><#checkbox_No#>
+						</td>
+					</tr>
+				</table>
 				<div class="apply_gen">
 					<input name="button" type="button" class="button_gen" onclick="applyRule();" value="<#CTL_apply#>"/>
 			        </div>
