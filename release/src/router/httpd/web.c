@@ -13476,6 +13476,14 @@ wps_finish:
 		memset(ifmap, 0, sizeof(ifmap));
 		ifname_mapping(ifname, ifmap);
 
+		/* ifmap feeds a doSystem("rm -f %s", ...) shell command and a
+		 * file path below, both built from the "interface" CGI value.
+		 * ifname_mapping() isn't in this tree to audit, so don't trust
+		 * its output blindly: require it to still look like a plain
+		 * interface name before using it in either. */
+		if (!is_valid_ifname(ifmap))
+			goto APPLY_FINISH;
+
 		// write database
 		doSystem("traffic_limiter -w");
 
