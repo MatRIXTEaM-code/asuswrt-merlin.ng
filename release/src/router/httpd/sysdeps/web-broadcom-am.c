@@ -324,6 +324,45 @@ wl_status_array(int eid, webs_t wp, int argc, char_t **argv, int unit)
 	return retval;
 }
 
+/* Report the BSSID/RSSI of the AP that a STA-side interface (Repeater's wet link,
+ * or a Media Bridge/psta link) is currently associated to upstream, for display
+ * on the Wireless Log page. Deliberately uses the same WLC_GET_BSSID/WLC_GET_RSSI
+ * ioctls already used elsewhere in this file for per-client signal reporting,
+ * rather than parsing wl_bss_info_t directly -- that struct's layout varies by
+ * driver/SDK version (see the 107/109 conversion a few functions up), and getting
+ * it wrong here isn't something that can be caught without real hardware to test
+ * against. Writes a ", upstream AP: ..." suffix into buf, or an empty string if
+ * ifname is unusable. */
+static void
+wl_report_upstream_link(char *ifname, char *buf, size_t buflen)
+{
+	struct ether_addr bssid;
+	unsigned char bssid_null[ETHER_ADDR_LEN] = { 0, 0, 0, 0, 0, 0 };
+	scb_val_t scb_val;
+	char ea[ETHER_ADDR_STR_LEN];
+
+	buf[0] = '\0';
+
+	if (!ifname || !ifname[0])
+		return;
+
+	if (wl_ioctl(ifname, WLC_GET_BSSID, &bssid, ETHER_ADDR_LEN) != 0 ||
+	    !memcmp(&bssid, bssid_null, ETHER_ADDR_LEN)) {
+		snprintf(buf, buflen, ", upstream AP: not connected");
+		return;
+	}
+
+	memset(&scb_val, 0, sizeof(scb_val));
+	memcpy(&scb_val.ea, &bssid, ETHER_ADDR_LEN);
+
+	if (wl_ioctl(ifname, WLC_GET_RSSI, &scb_val, sizeof(scb_val_t)) == 0)
+		snprintf(buf, buflen, ", upstream AP: %s (RSSI %d dBm)",
+			 ether_etoa((void *)&bssid, ea), scb_val.val);
+	else
+		snprintf(buf, buflen, ", upstream AP: %s",
+			 ether_etoa((void *)&bssid, ea));
+}
+
 int
 ej_wl_unit_status_array(int eid, webs_t wp, int argc, char_t **argv, int unit)
 {
@@ -392,6 +431,7 @@ ej_wl_unit_status_array(int eid, webs_t wp, int argc, char_t **argv, int unit)
 	else if (nvram_match(strcat_r(prefix, "mode", tmp), "wet"))
 	{
 		char ssidbuf[SSID_FMT_BUF_LEN];
+		char upstream[96];
 
 #ifdef RTCONFIG_WIRELESSREPEATER
 		if ((nvram_get_int("sw_mode") == SW_MODE_REPEATER)
@@ -399,7 +439,10 @@ ej_wl_unit_status_array(int eid, webs_t wp, int argc, char_t **argv, int unit)
 			sprintf(prefix, "wl%d.%d_", unit, 1);
 #endif
 		str_escape_quotes(ssidbuf, nvram_safe_get(strcat_r(prefix, "ssid", tmp)), sizeof(ssidbuf));
-		ret += websWrite(wp, "\"Repeater ( SSID local: %s )\"", ssidbuf);
+		/* name is the base wlX_ifname captured before the prefix switch above,
+		 * i.e. the actual STA-side radio doing the upstream association. */
+		wl_report_upstream_link(name, upstream, sizeof(upstream));
+		ret += websWrite(wp, "\"Repeater ( SSID local: %s%s )\"", ssidbuf, upstream);
 	}
 #ifdef RTCONFIG_PROXYSTA
 	else if (nvram_match(strcat_r(prefix, "mode", tmp), "psta"))
@@ -407,7 +450,12 @@ ej_wl_unit_status_array(int eid, webs_t wp, int argc, char_t **argv, int unit)
 		if ((nvram_get_int("sw_mode") == SW_MODE_AP) &&
 			(nvram_get_int("wlc_psta") == 1) &&
 			(nvram_get_int("wlc_band") == unit))
-		ret += websWrite(wp, "\"Media Bridge\"");
+		{
+			char upstream[96];
+
+			wl_report_upstream_link(name, upstream, sizeof(upstream));
+			ret += websWrite(wp, "\"Media Bridge%s\"", upstream);
+		}
 	}
 #endif
 
