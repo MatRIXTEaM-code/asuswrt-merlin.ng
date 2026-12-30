@@ -1255,6 +1255,11 @@ static int _moca_cmd(const int cmd, void* data)
 {
 #ifdef RTCONFIG_MXL371X
 	return _mxl371x_cmd(cmd, data);
+#else
+	/* No MoCA chipset backend compiled in: fail cleanly instead of
+	 * falling off the end of the function and returning whatever
+	 * garbage was left in the return-value register. */
+	return -1;
 #endif
 }
 

@@ -342,6 +342,11 @@ stop_wps_method_ob(void)
 		}
 	}
 #endif
+	/* No return statement anywhere in this function previously: falls
+	 * off the end and returns whatever garbage was in the return-value
+	 * register, for every build (not just when RTCONFIG_BRCM_HOSTAPD is
+	 * undefined). Matches start_wps_method_ob()'s "return 0" on success. */
+	return 0;
 }
 /*
  * input variables:
