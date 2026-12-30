@@ -1687,7 +1687,7 @@ wl_wlif_apply_creds(wlif_bss_t *bss, wlif_wps_nw_creds_t *creds)
 
 		nvram_set(strlcat_r(prefix, "_wep", tmp, sizeof(tmp)), "0");
 		if (nvram_get_int("amesh_wps_enr")) {
-			nvram_set(strlcat_r(pfcred, "wep", tmp, sizeof(tmp), "0");
+			nvram_set(strlcat_r(pfcred, "wep", tmp, sizeof(tmp)), "0");
 			nvram_set(strlcat_r(pfcred0, "wep", tmp, sizeof(tmp)), "0");
 			nvram_set(strlcat_r(pfcred1, "wep", tmp, sizeof(tmp)), "0");
 			if (wlif_num == 3)

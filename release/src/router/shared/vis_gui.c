@@ -1222,7 +1222,7 @@ vis_zwd_get_ap_status(vis_zwd_req_t *zwdreq)
 		vis_zwd_get_rxchain_from_oper_mode(zwdreq->wlname, (int*)&apstatus.primary.rxchain);
 		apstatus.primary.txchain = apstatus.primary.rxchain;
 		/* Get sc_chan. i.e scan core channel */
-		vis_zwd_get_iovar(zwdreq->wlname, "sc_chan", (&apstatus.scancore.channel, sizeof(chanspec_t));
+		vis_zwd_get_iovar(zwdreq->wlname, "sc_chan", &apstatus.scancore.channel, sizeof(chanspec_t));
 	}
 
 	/* Get Nrate buffer */
