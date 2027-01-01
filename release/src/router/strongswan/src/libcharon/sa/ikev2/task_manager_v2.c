@@ -1088,9 +1088,23 @@ static status_t process_request(private_task_manager_t *this,
 	delete_payload_t *delete;
 	ike_sa_state_t state;
 
+	/* CVE-2026-78135: this check must be enforced unconditionally, not only
+	 * when the passive queue is empty below -- with EAP authentication, the
+	 * first Child SA's creation is deferred onto the passive queue used by
+	 * IKE_AUTH, so an unauthenticated attacker could get a CREATE_CHILD_SA
+	 * request processed (and a usable Child SA installed) against an
+	 * IKE_SA that was never actually established. */
+	state = this->ike_sa->get_state(this->ike_sa);
+	if (message->get_exchange_type(message) == CREATE_CHILD_SA &&
+		(state == IKE_CREATED || state == IKE_CONNECTING))
+	{
+		DBG1(DBG_IKE, "received CREATE_CHILD_SA request for "
+			 "unestablished IKE_SA, rejected");
+		return FAILED;
+	}
+
 	if (array_count(this->passive_tasks) == 0)
 	{	/* create tasks depending on request type, if not already some queued */
-		state = this->ike_sa->get_state(this->ike_sa);
 		switch (message->get_exchange_type(message))
 		{
 			case IKE_SA_INIT:
@@ -1131,14 +1145,8 @@ static status_t process_request(private_task_manager_t *this,
 			{	/* FIXME: we should prevent this on mediation connections */
 				bool notify_found = FALSE, ts_found = FALSE;
 
-				if (state == IKE_CREATED ||
-					state == IKE_CONNECTING)
-				{
-					DBG1(DBG_IKE, "received CREATE_CHILD_SA request for "
-						 "unestablished IKE_SA, rejected");
-					return FAILED;
-				}
-
+				/* CVE-2026-78135: the unestablished-IKE_SA check now happens
+				 * unconditionally above, before this passive-queue guard. */
 				enumerator = message->create_payload_enumerator(message);
 				while (enumerator->enumerate(enumerator, &payload))
 				{

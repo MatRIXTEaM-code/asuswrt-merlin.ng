@@ -471,15 +471,18 @@ static status_t process_client_hello(private_tls_server_t *this,
 		bio_reader_t *client_versions;
 
 		client_versions = bio_reader_create(versions);
-		while (client_versions->remaining(client_versions))
+		/* CVE-2026-35328: remaining() stayed TRUE forever on a trailing odd
+		 * byte (the extension wasn't a multiple of two bytes), since
+		 * read_uint16() failing didn't consume it or end the loop -- an
+		 * unauthenticated client could hang a worker thread in an infinite
+		 * loop this way. read_uint16()'s own return value is now what drives
+		 * the loop, so a short/malformed remainder ends it. */
+		while (client_versions->read_uint16(client_versions, &version))
 		{
-			if (client_versions->read_uint16(client_versions, &version))
+			if (this->tls->set_version(this->tls, version, version))
 			{
-				if (this->tls->set_version(this->tls, version, version))
-				{
-					this->client_version = version;
-					break;
-				}
+				this->client_version = version;
+				break;
 			}
 		}
 		client_versions->destroy(client_versions);
@@ -859,8 +862,13 @@ static status_t process_key_exchange_dhe(private_tls_server_t *this,
 
 	group = this->dh->get_method(this->dh);
 	ec = key_exchange_is_ecdh(group);
+	/* CVE-2026-35332: the pub.len == 0 check only applied in the !ec branch;
+	 * in the ec (TLS < 1.3 ECDH) branch an empty ClientKeyExchange left pub
+	 * as chunk_empty (NULL ptr, len 0), and the unguarded pub.ptr[0] access
+	 * a few lines below this was a NULL-pointer dereference crash. Apply the
+	 * emptiness check to both branches. */
 	if ((ec && !reader->read_data8(reader, &pub)) ||
-		(!ec && (!reader->read_data16(reader, &pub) || pub.len == 0)))
+		(!ec && !reader->read_data16(reader, &pub)) || pub.len == 0)
 	{
 		DBG1(DBG_TLS, "received invalid Client Key Exchange");
 		this->alert->add(this->alert, TLS_FATAL, TLS_DECODE_ERROR);

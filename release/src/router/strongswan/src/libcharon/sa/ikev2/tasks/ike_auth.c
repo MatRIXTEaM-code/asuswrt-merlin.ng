@@ -1222,6 +1222,28 @@ static void send_auth_failed_informational(private_ike_auth_t *this,
 }
 
 /**
+ * Check if EAP-only authentication is allowed for the next remote config
+ */
+static bool eap_only_allowed(private_ike_auth_t *this)
+{
+	auth_cfg_t *cfg;
+
+	cfg = get_auth_cfg(this, FALSE);
+	if (!cfg)
+	{
+		return FALSE;
+	}
+	switch ((uintptr_t)cfg->get(cfg, AUTH_RULE_AUTH_CLASS))
+	{
+		case AUTH_CLASS_EAP:
+		case AUTH_CLASS_ANY:
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
+/**
  * Check if strict constraint fulfillment required to continue current auth
  */
 static bool require_strict(private_ike_auth_t *this, bool mutual_eap)
@@ -1377,7 +1399,14 @@ METHOD(task_t, process_i, status_t,
 			}
 			else
 			{
-				/* responder omitted AUTH payload, indicating EAP-only */
+				/* responder omitted AUTH payload, indicating EAP-only, which
+				 * must be allowed by the remote auth config */
+				if (!eap_only_allowed(this))
+				{
+					DBG1(DBG_IKE, "responder omitted AUTH payload without "
+						"configured EAP-only authentication");
+					goto peer_auth_failed;
+				}
 				mutual_eap = TRUE;
 			}
 		}
