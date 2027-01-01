@@ -386,7 +386,12 @@ void dnsfilter6_dot_rules(FILE *fp)
 
 	if (nvram_get_int("dnsfilter_enable_x") == 0) return;
 
-	fprintf(fp, "-A FORWARD -i br+ -m tcp -p tcp --dport 853 -j DNSFILTER_DOT\n");
+	/* Insert (not append) so this jump lands ahead of the guest/VLAN/WGN FORWARD
+	 * ACCEPT rules emitted earlier in filter_setting()/filter_setting2(), which would
+	 * otherwise let those clients' DNS-over-TLS (tcp/853) traffic match an unconditional
+	 * ACCEPT before ever reaching DNSFILTER_DOT -- bypassing DNS Director via DoT
+	 * (e.g. Android Private DNS) on the guest network. */
+	fprintf(fp, "-I FORWARD -i br+ -m tcp -p tcp --dport 853 -j DNSFILTER_DOT\n");
 
 	nv = nvp = malloc(255 * 6 + 1);
 	if (nv) nvram_split_get("dnsfilter_rulelist", nv, 255 * 6 + 1, 5);
@@ -428,7 +433,12 @@ void dnsfilter_dot_rules(FILE *fp)
 
 	if (nvram_get_int("dnsfilter_enable_x") == 0) return;
 
-	fprintf(fp, "-A FORWARD -i br+ -m tcp -p tcp --dport 853 -j DNSFILTER_DOT\n");
+	/* Insert (not append) so this jump lands ahead of the guest/VLAN/WGN FORWARD
+	 * ACCEPT rules emitted earlier in filter_setting()/filter_setting2(), which would
+	 * otherwise let those clients' DNS-over-TLS (tcp/853) traffic match an unconditional
+	 * ACCEPT before ever reaching DNSFILTER_DOT -- bypassing DNS Director via DoT
+	 * (e.g. Android Private DNS) on the guest network. */
+	fprintf(fp, "-I FORWARD -i br+ -m tcp -p tcp --dport 853 -j DNSFILTER_DOT\n");
 
 #ifdef HND_ROUTER
 	nv = nvp = malloc(255 * 6 + 1);
