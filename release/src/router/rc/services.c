@@ -22391,11 +22391,13 @@ _dprintf("test 2. turn off the USB power during %d seconds.\n", reset_seconds[re
 
 		/* off */
 		if (led_val == 0) {
+			nvram_set_int("led_disable", 1);
 			nvram_set("AllLED", "0");
 			setAllLedOff();
 		}
 		/* on/brightness */
 		else {
+			nvram_set_int("led_disable", 0);
 			if (AllLED == 0) {
 				nvram_set("AllLED", "1");
 #if defined(RTCONFIG_LED_SCHED)
@@ -24766,6 +24768,12 @@ void setup_leds()
 	/* led_val holds the last applied state (also kept by the LED button and ctrl_led) */
 	changed = (AllLED != !!nvram_get_int("led_val"));
 #endif
+
+	/* Keep led_disable mirroring AllLED: this function derives its own state from
+	 * AllLED/inhibit_led_on() directly and never reads led_disable back, but other
+	 * LED toggle paths (services.c ctrl_led, watchdog.c button handlers) keep it in
+	 * sync, and future tooling (e.g. NVRAM migration) may expect it to be accurate. */
+	nvram_set_int("led_disable", AllLED ? 0 : 1);
 
 	/* Always (re)apply the off state: radio reconfiguration (wlconf) resets the
 	 * driver-controlled WiFi LEDs, and setAllLedOff() is safe to repeat (it only
