@@ -4569,6 +4569,15 @@ TRACE_PT("writing Parental Control\n");
 		}
 
 		// ICMPv6 rules
+		/* CVE-2026-146023: Packet Too Big messages addressed to the router's own
+		 * IP stack (PMTUD) aren't rate-limited anywhere below -- ICMP_V6 is shared
+		 * with FORWARD and unconditionally accepts type 2. A flood of them here
+		 * could stall the router. Intercept self-destined PTB ahead of the shared
+		 * chain with a small limit (matches the existing fw_dos_x precedent for
+		 * echo-request, type 128, a few lines down); leave PTB forwarded to LAN
+		 * devices via FORWARD -p ipv6-icmp -j ICMP_V6 untouched. */
+		fprintf(fp_ipv6, "-A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -m limit --limit 1/s --limit-burst 20 -j %s\n", logaccept);
+		fprintf(fp_ipv6, "-A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j %s\n", logdrop);
 		fprintf(fp_ipv6, "-A INPUT -p ipv6-icmp -j ICMP_V6_LOCAL\n");
 		fprintf(fp_ipv6, "-A INPUT -p ipv6-icmp -j ICMP_V6\n");
 		for (n = 0; n < sizeof(allowed_local_icmpv6)/sizeof(int); n++) {
@@ -6103,6 +6112,11 @@ TRACE_PT("writing Parental Control\n");
 		}
 
 		// ICMPv6 rules
+		/* CVE-2026-146023: see the other filter_setting6()-style function above
+		 * for the rationale -- rate-limit self-destined Packet Too Big messages
+		 * ahead of the shared ICMP_V6 chain, leave forwarded ones untouched. */
+		fprintf(fp_ipv6, "-A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -m limit --limit 1/s --limit-burst 20 -j %s\n", logaccept);
+		fprintf(fp_ipv6, "-A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j %s\n", logdrop);
 		fprintf(fp_ipv6, "-A INPUT -p ipv6-icmp -j ICMP_V6_LOCAL\n");
 		fprintf(fp_ipv6, "-A INPUT -p ipv6-icmp -j ICMP_V6\n");
 		for (n = 0; n < sizeof(allowed_local_icmpv6)/sizeof(int); n++) {
