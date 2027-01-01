@@ -2864,7 +2864,13 @@ void write_ftpd_conf()
 	}
 	fprintf(fp, "tcp_wrappers=NO\n");
 	snprintf(maxuser, sizeof(maxuser), "%s", nvram_safe_get("st_max_user"));
-	if ((safe_atoi(maxuser)) > 0)
+	/* safe_atoi() only checks that the string starts with a valid number; it
+	 * doesn't reject trailing garbage. st_max_user is only ever meant to be a
+	 * plain integer, so require the whole string to be digits before trusting
+	 * it in the config -- a crafted value (e.g. "1\nlocal_root=/", bypassing
+	 * the web UI's client-side-only length/digit checks) would otherwise be
+	 * written verbatim into vsftpd.conf as an injected directive. */
+	if (*maxuser && strspn(maxuser, "0123456789") == strlen(maxuser) && safe_atoi(maxuser) > 0)
 		fprintf(fp, "max_clients=%s\n", maxuser);
 	else
 		fprintf(fp, "max_clients=%s\n", "10");
