@@ -3493,11 +3493,11 @@ busybox busybox-1.17.4 busybox-1.24.1: dummy $(if $(RTCONFIG_PROTECTION_SERVER),
 
 busybox-install: dummy $(if $(RTCONFIG_PROTECTION_SERVER),protect_srv-stage,)
 	$(call makeBusybox,install CONFIG_PREFIX=$(INSTALLDIR)/$(BUSYBOX))
-	chmod 4755 $(INSTALLDIR)/$(BUSYBOX)/bin/busybox
+	chmod 0755 $(INSTALLDIR)/$(BUSYBOX)/bin/busybox
 
 busybox-%-install: dummy $(if $(RTCONFIG_PROTECTION_SERVER),protect_srv-stage,)
 	$(call makeBusybox,install CONFIG_PREFIX=$(INSTALLDIR)/$(BUSYBOX))
-	chmod 4755 $(INSTALLDIR)/$(BUSYBOX)/bin/busybox
+	chmod 0755 $(INSTALLDIR)/$(BUSYBOX)/bin/busybox
 
 busybox-clean:
 	$(MAKE) -C $(BUSYBOX_DIR) distclean
