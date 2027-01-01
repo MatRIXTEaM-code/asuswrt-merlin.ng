@@ -1641,13 +1641,23 @@ static int mp4_read_iods(AVFormatContext *s, const uint8_t *buf, unsigned size,
     MP4DescrParseContext d;
     int ret;
 
+    /* CVE-2026-154756: predefined_SLConfigDescriptor_seen is read (in
+     * parse_MP4SLDescrTag) before any IOD descriptor can set it, so it must
+     * start zeroed rather than carrying whatever was on the stack. */
+    d.predefined_SLConfigDescriptor_seen = 0;
+
     ret = init_MP4DescrParseContext(&d, s, buf, size, descr, max_descr_count);
     if (ret < 0)
         return ret;
 
     ret = parse_mp4_descr(&d, avio_tell(&d.pb), size, MP4IODescrTag);
 
-    *descr_count = d.descr_count;
+    /* Accumulate rather than overwrite: pmt_cb() can call this once per
+     * IOD_DESCRIPTOR in a single PMT, and overwriting *descr_count would
+     * both lose earlier entries and let the next call's max_descr_count
+     * (passed as a flat constant, see below) take it past the mp4_descr[]
+     * array's real bounds. */
+    *descr_count += d.descr_count;
     return ret;
 }
 
@@ -2333,7 +2343,10 @@ static void pmt_cb(MpegTSFilter *filter, const uint8_t *section, int section_len
     av_log(ts->stream, AV_LOG_TRACE, "pcr_pid=0x%x\n", pcr_pid);
 
     program_info_length = get16(&p, p_end);
-    if (program_info_length < 0)
+    /* CVE-2026-154756: bound the masked length against what's actually left
+     * in the buffer before the descriptor loop below walks it, not just
+     * against the raw (pre-mask) value. */
+    if (program_info_length < 0 || (program_info_length & 0xFFF) > p_end - p)
         return;
     program_info_length &= 0xfff;
     while (program_info_length >= 2) {
@@ -2347,12 +2360,18 @@ static void pmt_cb(MpegTSFilter *filter, const uint8_t *section, int section_len
             // something else is broken, exit the program_descriptors_loop
             break;
         program_info_length -= len + 2;
-        if (tag == IOD_DESCRIPTOR) {
+        if (tag == IOD_DESCRIPTOR && len >= 2) {
+            /* CVE-2026-154756: len is a uint8_t; a crafted IOD descriptor
+             * with a declared length of 0 or 1 made "len -= 2" wrap around
+             * (0 becomes 254), turning a tiny/empty descriptor into one
+             * mp4_read_iods() reads hundreds of bytes past its real end --
+             * an out-of-bounds heap read. Requiring len >= 2 up front means
+             * the subtraction below can no longer underflow. */
             get8(&p, p_end); // scope
             get8(&p, p_end); // label
             len -= 2;
             mp4_read_iods(ts->stream, p, len, mp4_descr + mp4_descr_count,
-                          &mp4_descr_count, MAX_MP4_DESCR_COUNT);
+                          &mp4_descr_count, MAX_MP4_DESCR_COUNT - mp4_descr_count);
         } else if (tag == REGISTRATION_DESCRIPTOR && len >= 4) {
             prog_reg_desc = bytestream_get_le32(&p);
             len -= 4;
