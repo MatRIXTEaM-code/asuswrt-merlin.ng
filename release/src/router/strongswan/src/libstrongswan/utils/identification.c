@@ -1721,8 +1721,17 @@ METHOD(identification_t, clone_, identification_t*,
 		clone->encoded = chunk_from_str(strdup(this->encoded.ptr));
 		compile_regex(clone);
 	}
-	else if (this->encoded.len)
+	else
 	{
+		/* CVE-2026-47895: the memcpy above gives clone->encoded the same
+		 * .ptr as this->encoded. An identity with an empty but non-NULL
+		 * encoding (e.g. from "@#" or "dns:#", reachable from an
+		 * unauthenticated EAP-Identity) has encoded.len == 0, so the old
+		 * "else if (this->encoded.len)" guard skipped the clone here,
+		 * leaving both objects pointing at the same buffer -- destroying
+		 * either one frees it, and destroying the other double-frees it.
+		 * chunk_clone() on a zero-length chunk already returns a proper,
+		 * unaliased chunk_empty, so cloning unconditionally is the fix. */
 		clone->encoded = chunk_clone(this->encoded);
 	}
 	return &clone->public;

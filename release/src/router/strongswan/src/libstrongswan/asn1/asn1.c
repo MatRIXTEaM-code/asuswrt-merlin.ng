@@ -78,14 +78,27 @@ int asn1_known_oid(chunk_t object)
 	{
 		if (oid_names[oid].octet == *object.ptr)
 		{
-			if (--object.len == 0 || oid_names[oid].down == 0)
+			/* CVE-2026-132820: an OID that is a byte-for-byte prefix of a
+			 * known terminal OID used to match that known OID regardless of
+			 * trailing bytes -- e.g. a crafted OID with basicConstraints as
+			 * a prefix would be accepted as basicConstraints itself, letting
+			 * a certificate with an unknown extension be (mis)treated as one
+			 * with a known, security-relevant one. Only a true match (object
+			 * exhausted exactly at a terminal symbol) may return found; any
+			 * leftover bytes past a dead end (down == 0) must be OID_UNKNOWN. */
+			if (--object.len == 0)
 			{
-				return oid;		  /* found terminal symbol */
+				/* found terminal symbol */
+				return oid;
 			}
-			else
+			else if (oid_names[oid].down == 0)
 			{
-				object.ptr++; oid++; /* advance to next hex octet */
+				/* no metadata to parse further octets */
+				return OID_UNKNOWN;
 			}
+			/* advance to next hex octet */
+			object.ptr++;
+			oid++;
 		}
 		else
 		{
