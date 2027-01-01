@@ -268,6 +268,33 @@ void nvram_unsets(char *name, int count)
 }
 */
 
+/* AM-Reaper-style hardening: inet_addr_()/inet_aton() give each dotted-quad
+ * octet C-style integer parsing, so an octet written with a leading zero
+ * ("010") is read as octal (8), and a leading "0x" as hex. A source-address
+ * restriction typed with a leading zero -- thinking it will be read as the
+ * plain decimal octet it looks like -- then silently resolves to a
+ * different address than the one displayed/intended, which can under- or
+ * over-scope an ACL (a VSERVER port-forward source filter, an IP-based
+ * filter/VPN-director rule, or an SDN rule, all of which funnel through
+ * addr_type_parse()) without the admin noticing. Refuse the ambiguous
+ * input outright instead of silently reinterpreting it. */
+static int addr_has_ambiguous_octet(const char *addr)
+{
+	const char *p = addr;
+
+	while (*p) {
+		if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'))
+			return 1;
+		if (p[0] == '0' && isdigit((unsigned char)p[1]))
+			return 1;
+		while (*p && *p != '.')
+			p++;
+		if (*p == '.')
+			p++;
+	}
+	return 0;
+}
+
 int addr_type_parse(const char *src, char *dst, int size)
 {
 	char addr[100], *next = addr;
@@ -289,6 +316,9 @@ int addr_type_parse(const char *src, char *dst, int size)
 	 * 0.0.0.0-255.255.255.255 */
 	next = addr, strsep(&next, "-");
 	if (next && *next) {
+		if (addr_has_ambiguous_octet(addr) ||
+		    (strchr(next, '.') != NULL && addr_has_ambiguous_octet(next)))
+			return -1;
 		min_addr.s_addr = inet_addr_(addr);
 		max_addr.s_addr = (strchr(next, '.') != NULL) ? inet_addr_(next) :
 			(min_addr.s_addr & htonl(0xffffff00)) | htonl(safe_atoi(next) & 0xff);
@@ -306,6 +336,8 @@ int addr_type_parse(const char *src, char *dst, int size)
 	/* 255.255.255.255
 	 * 255.255.255.255/32 */
 	next = addr, strsep(&next, "/");
+	if (addr_has_ambiguous_octet(addr))
+		return -1;
 	if (inet_addr_(addr) == INADDR_ANY)
 		return -1;
 

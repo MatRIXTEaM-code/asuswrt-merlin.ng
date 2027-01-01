@@ -44429,6 +44429,69 @@ do_jffs_file(char *url, FILE *stream)
         unlink(JFFS_BACKUP_FILE);
 }
 
+/* Security sweep finding (AM-Reaper-style "full backup" hardening): busybox
+ * tar's extractor (archival/libarchive/data_extract_all.c) does no ".."
+ * sanitizing and happily follows a symlink member planted earlier in the
+ * same archive, so "tar -xf ... -C /jffs" on an untrusted/corrupted backup
+ * could write outside /jffs -- e.g. a member that is a symlink "x -> /etc"
+ * followed by a regular-file member "x/passwd" escapes the restore
+ * directory entirely. Restoring a backup is only ever supposed to touch
+ * /jffs, so list the archive's own headers first and refuse it if any
+ * member is a symlink/hardlink (a leading 'l' from bb_mode_string(), or an
+ * explicit "-> target" GNU tar also prints the same way for hardlinks) or
+ * has a ".." path component or an absolute path. */
+static int
+jffs_backup_is_safe(const char *tar_path)
+{
+	FILE *fp;
+	char line[PATH_MAX + 128];
+	char cmd[sizeof(JFFS_BACKUP_FILE) + sizeof("tar -tvf ")];
+	int safe = 1;
+
+	snprintf(cmd, sizeof(cmd), "tar -tvf %s", tar_path);
+	fp = popen(cmd, "r");
+	if (!fp) {
+		/* can't verify -- fail closed rather than extract unchecked */
+		return 0;
+	}
+
+	while (fgets(line, sizeof(line), fp)) {
+		char *name = line;
+		int field;
+
+		if (line[0] == 'l' || strstr(line, " -> ")) {
+			/* symlink (or hardlink, which busybox's header_verbose_list
+			 * also renders with "-> target") */
+			safe = 0;
+			break;
+		}
+
+		/* header_verbose_list() prints exactly 5 fixed columns before the
+		 * name -- mode, "user/group", size, date, time -- then the name
+		 * runs to end of line (it may itself contain spaces, so skip
+		 * exactly 5 tokens rather than searching for the last space). */
+		for (field = 0; field < 5; field++) {
+			while (*name == ' ')
+				name++;
+			while (*name && *name != ' ')
+				name++;
+		}
+		while (*name == ' ')
+			name++;
+
+		if (name[0] == '/' || strstr(name, "../") ||
+		    (name[0] == '.' && name[1] == '.' &&
+		     (name[2] == '\0' || name[2] == '\n')))
+		{
+			safe = 0;
+			break;
+		}
+	}
+
+	pclose(fp);
+	return safe;
+}
+
 static void
 do_jffsupload_cgi(char *url, FILE *stream)
 {
@@ -44444,6 +44507,23 @@ do_jffsupload_cgi(char *url, FILE *stream)
 	if (ret == 0)
 	{
 		if (f_size(JFFS_BACKUP_FILE) > 10) {
+			if (!jffs_backup_is_safe(JFFS_BACKUP_FILE)) {
+				/* Refuse a backup with a symlink/hardlink member or a
+				 * ".."/absolute path -- busybox's tar extractor has no
+				 * protection against either, so extracting it could write
+				 * outside /jffs. See jffs_backup_is_safe() above. */
+				logmessage("httpd", "JFFS restore refused: backup archive "
+					"contains a link or path-traversal member");
+				unlink(JFFS_BACKUP_FILE);
+				websApply(stream, "UploadError.asp");
+#ifdef RTCONFIG_HTTPS
+				if(do_ssl)
+					shutdown(ssl_stream_fd, SHUT_RDWR);
+				else
+#endif
+					shutdown(fileno(stream), SHUT_RDWR);
+				return;
+			}
 			logmessage("httpd", "Restoring JFFS backup...");
 			system("rm -rf /jffs/*"); /* */
 			system("/bin/tar -xf /tmp/backup_jffs.tar -C /jffs");

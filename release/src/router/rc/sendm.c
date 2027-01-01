@@ -28,6 +28,12 @@ int sendm_main(int argc, char **argv)
 	to_mail = nvram_safe_get("to_mail");
 
 	if ((fp = fopen(EMAIL_CONF, "w+")) != NULL) {
+		/* Security sweep finding (AM-Reaper-style "saved tokens" hardening):
+		 * this file holds the plaintext SMTP auth password and was created
+		 * with no explicit mode, so it inherits whatever the process umask
+		 * allows -- on this base image that is world-readable. Lock it down
+		 * to the owner only before writing the secret into it. */
+		fchmod(fileno(fp), 0600);
 		fprintf(fp, "SMTP_SERVER = '%s'\n", mta);
 		fprintf(fp, "SMTP_PORT = '%s'\n", mport);
 		fprintf(fp, "MY_NAME = '%s'\n", myname);
