@@ -246,7 +246,11 @@ static certificate_t *get_better_ocsp(certificate_t *cand, certificate_t *best,
 	}
 	else
 	{
-		*valid = VALIDATION_STALE;
+		/* CVE-2026-132812: don't overwrite *valid here -- cand is simply
+		 * older/worse than the already-selected best, so best's own,
+		 * already-established validation result must be preserved, not
+		 * clobbered with STALE (see the matching comment in
+		 * get_better_crl()). */
 		cand->destroy(cand);
 	}
 	if (revoked)
@@ -279,7 +283,12 @@ static cert_validation_t check_ocsp(private_revocation_validator_t *this,
 	{
 		current->get_ref(current);
 		best = get_better_ocsp(current, best, subject, issuer, &valid, TRUE);
-		if (best && valid != VALIDATION_STALE)
+		/* CVE-2026-132812: same reasoning as find_crl()'s cached-crl loop --
+		 * only stop early on a definitive REVOKED result; keep checking
+		 * every cached OCSP response for GOOD/ON_HOLD so a peer can't
+		 * suppress detection of its own revocation by caching an older,
+		 * still-valid response that simply doesn't cover the revocation. */
+		if (best && valid == VALIDATION_REVOKED)
 		{
 			DBG1(DBG_CFG, "  using cached ocsp response");
 			break;
@@ -308,7 +317,9 @@ static cert_validation_t check_ocsp(private_revocation_validator_t *this,
 			{
 				best = get_better_ocsp(current, best, subject, issuer,
 									   &valid, FALSE);
-				if (best && valid != VALIDATION_STALE)
+				/* CVE-2026-132812: only stop early on a definitive
+				 * REVOKED result, as above. */
+				if (best && valid == VALIDATION_REVOKED)
 				{
 					break;
 				}
@@ -332,7 +343,9 @@ static cert_validation_t check_ocsp(private_revocation_validator_t *this,
 			{
 				best = get_better_ocsp(current, best, subject, issuer,
 									   &valid, FALSE);
-				if (best && valid != VALIDATION_STALE)
+				/* CVE-2026-132812: only stop early on a definitive
+				 * REVOKED result, as above. */
+				if (best && valid == VALIDATION_REVOKED)
 				{
 					break;
 				}
@@ -513,7 +526,15 @@ static certificate_t *get_better_crl(certificate_t *cand, certificate_t *best,
 	}
 	else
 	{
-		*valid = VALIDATION_STALE;
+		/* CVE-2026-132812: don't overwrite *valid here -- cand is simply
+		 * older/worse than the already-selected best, so best's own,
+		 * already-established validation result (set on an earlier call)
+		 * must be preserved, not clobbered with STALE. Without this, once
+		 * find_crl() below is fixed to keep scanning every cached CRL
+		 * instead of stopping at the first usable one, a later (but
+		 * older/non-revoking) CRL in the enumeration would incorrectly
+		 * downgrade an already-GOOD or already-REVOKED verdict back to
+		 * STALE. */
 		cand->destroy(cand);
 	}
 	return best;
@@ -539,7 +560,17 @@ static cert_validation_t find_crl(private_revocation_validator_t *this,
 	{
 		current->get_ref(current);
 		*best = get_better_crl(current, *best, subject, &valid, FALSE, base);
-		if (*best && valid != VALIDATION_STALE)
+		/* CVE-2026-132812: a still-valid (non-stale) cached CRL that simply
+		 * doesn't list our certificate must not stop us from checking the
+		 * remaining cached CRLs -- a peer could otherwise suppress
+		 * detection of its own revocation by supplying/caching an older
+		 * CRL that's still within its validity period but predates the
+		 * revocation. Only a definitive REVOKED verdict is authoritative
+		 * (per RFC 5280 a certificate can't be un-revoked once listed), so
+		 * that's the only case it's safe to stop early for; for GOOD or
+		 * ON_HOLD keep checking every cached CRL and let get_better_crl()'s
+		 * own newest-wins comparison decide. */
+		if (*best && valid == VALIDATION_REVOKED)
 		{
 			DBG1(DBG_CFG, "  using cached crl");
 			break;
@@ -567,7 +598,9 @@ static cert_validation_t find_crl(private_revocation_validator_t *this,
 				}
 				*best = get_better_crl(current, *best, subject,
 									   &valid, TRUE, base);
-				if (*best && valid != VALIDATION_STALE)
+				/* CVE-2026-132812: same reasoning as the cached-crl loop
+				 * above -- only stop early on a definitive REVOKED result. */
+				if (*best && valid == VALIDATION_REVOKED)
 				{
 					break;
 				}
@@ -660,7 +693,9 @@ static cert_validation_t check_delta_crl(private_revocation_validator_t *this,
 				continue;
 			}
 			best = get_better_crl(current, best, subject, &valid, TRUE, base);
-			if (best && valid != VALIDATION_STALE)
+			/* CVE-2026-132812: only stop early on a definitive REVOKED
+			 * result, as in find_crl() above. */
+			if (best && valid == VALIDATION_REVOKED)
 			{
 				break;
 			}
@@ -736,7 +771,9 @@ static cert_validation_t check_crl(private_revocation_validator_t *this,
 				}
 				best = get_better_crl(current, best, subject, &valid,
 									  TRUE, NULL);
-				if (best && valid != VALIDATION_STALE)
+				/* CVE-2026-132812: same reasoning as find_crl()'s loops --
+				 * only stop early on a definitive REVOKED result. */
+				if (best && valid == VALIDATION_REVOKED)
 				{
 					break;
 				}

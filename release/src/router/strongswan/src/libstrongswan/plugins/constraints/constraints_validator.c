@@ -389,9 +389,28 @@ static bool collect_constraints(x509_t *x509, bool permitted, hashtable_t **out)
 		type = constraint->get_type(constraint);
 		switch (type)
 		{
+			/* CVE-2026-35331: directoryName (DN) excluded constraints need
+			 * case-insensitive RDN matching for some RDN types (as
+			 * identification.c::rdn_equals does), which dn_matches() here
+			 * doesn't do -- and can't simply be made to do, since some RDN
+			 * types (e.g. UTF8String) would need the full string-preparation
+			 * procedure from RFC 5280 7.1, which isn't implemented. Until it
+			 * is, a malicious intermediate CA could evade an excluded DN
+			 * name constraint just by changing an RDN's letter case, so
+			 * reject an excluded DN constraint outright as unenforceable
+			 * rather than silently under-enforcing it. Permitted (allow-list)
+			 * DN constraints are unaffected and still fall through below. */
+			case ID_DER_ASN1_DN:
+				if (!permitted)
+				{
+					DBG1(DBG_CFG, "excluded %N NameConstraint not supported",
+						 id_type_names, type);
+					success = FALSE;
+					break;
+				}
+				/* fall-through */
 			case ID_FQDN:
 			case ID_RFC822_ADDR:
-			case ID_DER_ASN1_DN:
 			case ID_IPV4_ADDR_SUBNET:
 			case ID_IPV6_ADDR_SUBNET:
 				break;
