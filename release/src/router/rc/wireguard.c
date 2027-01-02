@@ -1333,10 +1333,6 @@ static void _wg_server_update_service(const char* prefix)
 		start_samba();
 	}
 #endif
-
-	/// check endpoint jobs
-	if (!_wgc_check_ep_jobs_exist())
-		_wgc_check_ep_jobs_install();
 }
 
 void start_wgsall()
@@ -1523,6 +1519,10 @@ void start_wgc(int unit)
 	snprintf(prefix, sizeof(prefix), "%s%d_", WG_CLIENT_NVRAM_PREFIX, unit);
 	snprintf(path, sizeof(path), "%s/client%d.conf", WG_DIR_CONF, unit);
 	snprintf(ifname, sizeof(ifname), "%s%d", WG_CLIENT_IF_PREFIX, unit);
+
+	/// check endpoint jobs
+	if (!_wgc_check_ep_jobs_exist())
+		_wgc_check_ep_jobs_install();
 
 #if defined(RTCONFIG_IG_SITE2SITE) && defined(RTCONFIG_TUNNEL)
 	if (vpnc_use_tunnel(unit, "WireGuard")) {
