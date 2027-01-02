@@ -860,6 +860,13 @@ static bool process_dpd(private_task_manager_t *this, message_t *message)
 	uint32_t seq;
 	chunk_t data;
 
+	/* CVE-2026-132821: only process DPDs once the SA is established -- an
+	 * unauthenticated peer could otherwise send these to a half-open SA. */
+	if (this->ike_sa->get_state(this->ike_sa) != IKE_ESTABLISHED)
+	{
+		return FALSE;
+	}
+
 	type = DPD_R_U_THERE;
 	notify = message->get_notify(message, type);
 	if (!notify)
