@@ -124,6 +124,14 @@ static bool verify_padding(crypter_t *crypter, chunk_t *blob)
 {
 	uint8_t padding, count;
 
+	/* CVE-2026-35329: an empty PKCS#5/PKCS#7 encrypted-data blob (reachable
+	 * via an empty IKEv1 PKCS#7-wrapped CERT payload) would dereference
+	 * blob->ptr[-1] below. */
+	if (!blob->len)
+	{
+		return FALSE;
+	}
+
 	padding = count = blob->ptr[blob->len - 1];
 
 	if (padding > crypter->get_block_size(crypter))
