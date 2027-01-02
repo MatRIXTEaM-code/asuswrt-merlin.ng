@@ -90,7 +90,13 @@ METHOD(task_t, build_i, status_t,
 METHOD(task_t, process_r, status_t,
 	private_ike_auth_lifetime_t *this, message_t *message)
 {
-	if (message->get_exchange_type(message) == INFORMATIONAL)
+	/* CVE-2026-132817: defense in depth -- task_manager_v2.c's
+	 * reject_request() now rejects INFORMATIONAL requests on an
+	 * unestablished IKE_SA, but require authentication here too, since
+	 * process_payloads() -> set_auth_lifetime() dereferences peer config
+	 * that's only assigned once IKE_AUTH completes. */
+	if (message->get_exchange_type(message) == INFORMATIONAL &&
+		this->ike_sa->has_condition(this->ike_sa, COND_AUTHENTICATED))
 	{
 		process_payloads(this, message);
 		return SUCCESS;

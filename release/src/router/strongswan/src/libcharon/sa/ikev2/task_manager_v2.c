@@ -1740,6 +1740,15 @@ static inline bool reject_request(private_task_manager_t *this,
 			reject = state != IKE_CONNECTING;
 			break;
 		default:
+			/* CVE-2026-132817: reject any other request type (e.g.
+			 * INFORMATIONAL, CREATE_CHILD_SA) while the IKE_SA isn't at
+			 * least established -- tasks queued as passive for after
+			 * IKE_AUTH completes (ike-auth-lifetime, ike-mobike) would
+			 * otherwise still handle such a request on an unestablished
+			 * SA, and some of their processing (e.g. an AUTH_LIFETIME
+			 * notify's set_auth_lifetime()) dereferences state that's only
+			 * valid once IKE_AUTH has completed. */
+			reject = state == IKE_CREATED || state == IKE_CONNECTING;
 			break;
 	}
 
