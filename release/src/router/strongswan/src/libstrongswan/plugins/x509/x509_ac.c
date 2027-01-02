@@ -910,7 +910,13 @@ METHOD(certificate_t, has_issuer, id_match_t,
 	{
 		return ID_MATCH_PERFECT;
 	}
-	return this->issuerName->matches(this->issuerName, issuer);
+	/* CVE-2026-78130: issuerName is optional in an attribute certificate --
+	 * don't dereference it unconditionally if it was never parsed. */
+	if (this->issuerName)
+	{
+		return this->issuerName->matches(this->issuerName, issuer);
+	}
+	return ID_MATCH_NONE;
 }
 
 METHOD(certificate_t, issued_by, bool,
@@ -947,7 +953,9 @@ METHOD(certificate_t, issued_by, bool,
 	}
 	else
 	{
-		if (!this->issuerName->equals(this->issuerName,
+		/* CVE-2026-78130: same missing NULL-check as has_issuer() above. */
+		if (!this->issuerName ||
+			!this->issuerName->equals(this->issuerName,
 									  issuer->get_subject(issuer)))
 		{
 			return FALSE;
