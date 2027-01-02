@@ -132,6 +132,13 @@ typedef struct {
 METHOD(enumerator_t, cert_destroy, void,
 	cert_enumerator_t *this)
 {
+	/* CVE-2026-78124: CMS_get1_certs() raises the refcount on the stack
+	 * and every X509 in it -- release that here, or each enumerated
+	 * certificate leaks. */
+	if (this->certs)
+	{
+		sk_X509_pop_free(this->certs, X509_free);
+	}
 	DESTROY_IF(this->cert);
 	free(this);
 }
@@ -222,8 +229,12 @@ static auth_cfg_t *verify_signature(CMS_SignerInfo *si,
 	auth_cfg_t *auth, *found = NULL;
 	identification_t *issuer, *serial;
 	chunk_t attrs = chunk_empty, sig, attr;
-	X509_NAME *name;
-	ASN1_INTEGER *snr;
+	/* CVE-2026-78123: CMS_SignerInfo_get0_signer_id() leaves these
+	 * unchanged (while still returning success) when the signerInfo uses
+	 * subjectKeyIdentifier instead of issuerAndSerialNumber -- initialize
+	 * them so openssl_x509_name2id() sees NULL rather than stack garbage. */
+	X509_NAME *name = NULL;
+	ASN1_INTEGER *snr = NULL;
 	int i;
 
 	if (CMS_SignerInfo_get0_signer_id(si, NULL, &name, &snr) != 1)
@@ -628,8 +639,11 @@ static bool decrypt(private_openssl_pkcs7_t *this,
 			identification_t *serial, *issuer;
 			private_key_t *private;
 			X509_ALGOR *alg;
-			X509_NAME *name;
-			ASN1_INTEGER *sn;
+			/* CVE-2026-78123: same uninitialized-on-subjectKeyIdentifier
+			 * issue as verify_signature() above, for
+			 * CMS_RecipientInfo_ktri_get0_signer_id(). */
+			X509_NAME *name = NULL;
+			ASN1_INTEGER *sn = NULL;
 			u_char zero = 0;
 			int oid;
 
