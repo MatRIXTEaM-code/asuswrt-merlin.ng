@@ -186,41 +186,29 @@ extern bool x509_parse_generalNames(chunk_t blob, int level0, bool implicit,
 static bool parse_directoryName(chunk_t blob, int level, bool implicit,
 								identification_t **name)
 {
-	identification_t *directoryName;
-	enumerator_t *enumerator;
-	bool first = TRUE;
 	linked_list_t *list;
 
 	list = linked_list_create();
 	if (!x509_parse_generalNames(blob, level, implicit, list))
 	{
+		/* CVE-2026-78131: destroy whatever GeneralNames were already
+		 * parsed into the list before bailing out, not just the (empty)
+		 * list container -- otherwise a certificate with several entries
+		 * leaks all but whichever one this function used to keep. */
+		list->destroy_offset(list, offsetof(identification_t, destroy));
+		return FALSE;
+	}
+	if (list->remove_first(list, (void**)name) != SUCCESS)
+	{
+		DBG1(DBG_ASN, "no directoryName found");
 		list->destroy(list);
 		return FALSE;
 	}
-
-	enumerator = list->create_enumerator(list);
-	while (enumerator->enumerate(enumerator, &directoryName))
+	if (list->get_count(list))
 	{
-		if (first)
-		{
-			*name = directoryName;
-			first = FALSE;
-		}
-		else
-		{
-			DBG1(DBG_ASN, "more than one directory name - first selected");
-			directoryName->destroy(directoryName);
-			break;
-		}
+		DBG1(DBG_ASN, "more than one directory name - first selected");
 	}
-	enumerator->destroy(enumerator);
-	list->destroy(list);
-
-	if (first)
-	{
-		DBG1(DBG_ASN, "no directoryName found");
-		return FALSE;
-	}
+	list->destroy_offset(list, offsetof(identification_t, destroy));
 	return TRUE;
 }
 
@@ -544,6 +532,10 @@ static bool parse_certificate(private_x509_ac_t *this)
 						DBG2(DBG_ASN, "  need to parse crlDistributionPoints");
 						break;
 					case OID_AUTHORITY_KEY_ID:
+						/* CVE-2026-78131: a certificate with several
+						 * AuthorityKeyIdentifier extensions would overwrite
+						 * this on each one, leaking every prior value. */
+						chunk_free(&this->authKeyIdentifier);
 						this->authKeyIdentifier =
 								x509_parse_authorityKeyIdentifier(object,
 											level, &this->authKeySerialNumber);
