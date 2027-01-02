@@ -312,6 +312,24 @@ static bool check_name_constraints(certificate_t *subject, x509_t *issuer)
 	enumerator = issuer->create_name_constraint_enumerator(issuer, FALSE);
 	while (enumerator->enumerate(enumerator, &constraint))
 	{
+		/* CVE-2026-35331: excluded directoryName (DN) name constraints need
+		 * case-insensitive RDN matching for some RDN types (as
+		 * identification.c::rdn_equals does), which dn_matches() above
+		 * doesn't do -- and can't simply be made to do, since some RDN
+		 * types (e.g. UTF8String) would need the full string-preparation
+		 * procedure from RFC 5280 7.1, which isn't implemented here. Until
+		 * it is, a malicious intermediate CA could evade an excluded DN
+		 * name constraint just by changing an RDN's letter case, so reject
+		 * an excluded DN constraint outright as unenforceable rather than
+		 * silently under-enforcing it. Permitted (allow-list) DN
+		 * constraints are unaffected. */
+		if (constraint->get_type(constraint) == ID_DER_ASN1_DN)
+		{
+			DBG1(DBG_CFG, "excluded %N NameConstraint not supported",
+				 id_type_names, ID_DER_ASN1_DN);
+			enumerator->destroy(enumerator);
+			return FALSE;
+		}
 		if (name_constraint_matches(constraint, subject, FALSE))
 		{
 			DBG1(DBG_CFG, "certificate '%Y' matches excluded name "

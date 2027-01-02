@@ -78,6 +78,11 @@ struct private_eap_peap_server_t {
 	eap_method_t *ph2_method;
 
 	/**
+	 * Auth data for phase 2 method
+	 */
+	auth_cfg_t *auth;
+
+	/**
      * Pending outbound EAP message
 	 */
 	eap_payload_t *out;
@@ -308,6 +313,15 @@ METHOD(tls_application_t, process, status_t,
 			DBG1(DBG_IKE, "%N phase2 authentication of '%Y' with %N successful",
 							eap_type_names, EAP_PEAP, this->peer,
 							eap_type_names, type);
+			/* CVE-2026-78134: capture the inner (phase 2) method's auth data
+			 * before destroying it, so get_auth() below can expose it to the
+			 * IKE SA instead of only the outer, client-supplied identity. */
+			if (this->ph2_method->get_auth)
+			{
+				this->auth->merge(this->auth,
+								  this->ph2_method->get_auth(this->ph2_method),
+								  FALSE);
+			}
 			this->ph2_method->destroy(this->ph2_method);
 			this->ph2_method = NULL;
 
@@ -407,11 +421,18 @@ METHOD(eap_peap_server_t, set_tls, void,
 	this->tls = tls;
 }
 
+METHOD(eap_peap_server_t, get_auth, auth_cfg_t*,
+	private_eap_peap_server_t *this)
+{
+	return this->auth;
+}
+
 METHOD(tls_application_t, destroy, void,
 	private_eap_peap_server_t *this)
 {
 	this->server->destroy(this->server);
 	this->peer->destroy(this->peer);
+	this->auth->destroy(this->auth);
 	DESTROY_IF(this->ph2_method);
 	DESTROY_IF(this->out);
 	this->avp->destroy(this->avp);
@@ -435,6 +456,7 @@ eap_peap_server_t *eap_peap_server_create(identification_t *server,
 				.destroy = _destroy,
 			},
 			.set_tls = _set_tls,
+			.get_auth = _get_auth,
 		},
 		.server = server->clone(server),
 		.peer = peer->clone(peer),
@@ -445,6 +467,7 @@ eap_peap_server_t *eap_peap_server_create(identification_t *server,
 										"%s.plugins.eap-peap.phase2_piggyback",
 										FALSE, lib->ns),
 		.phase2_result = EAP_FAILURE,
+		.auth = auth_cfg_create(),
 		.avp = eap_peap_avp_create(TRUE),
 	);
 
